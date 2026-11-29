@@ -75,7 +75,7 @@ func TestCanonClaudeDropsTheOtherApisFields(t *testing.T) {
 		`"reasoning":{"effort":"low"},"previous_response_id":"resp_1",` +
 		`"metadata":{"user_id":"user_theirs_account_theirs"},` +
 		`"text":{"format":{"type":"text"}},"truncation":"auto"}`)
-	got := asSentCanon(provider.AsSentClaude, in, relay(provider.AsSentClaude))
+	got := asSentCanon(provider.AsSentClaude, in, asSentRelay(provider.AsSentClaude))
 	if !json.Valid(got) {
 		t.Fatalf("canon left invalid JSON: %s", got)
 	}
@@ -90,9 +90,9 @@ func TestCanonClaudeDropsTheOtherApisFields(t *testing.T) {
 			t.Errorf("%q was dropped: %s", kept, got)
 		}
 	}
-	want := "user_" + asSentHex(relay(provider.AsSentClaude), "claude-user", 32) +
-		"_account_" + asSentUUID(relay(provider.AsSentClaude), "claude-account") +
-		"_session_" + asSentUUID(relay(provider.AsSentClaude), "claude-session")
+	want := "user_" + asSentHex(asSentRelay(provider.AsSentClaude), "claude-user", 32) +
+		"_account_" + asSentUUID(asSentRelay(provider.AsSentClaude), "claude-account") +
+		"_session_" + asSentUUID(asSentRelay(provider.AsSentClaude), "claude-session")
 	if got := gjson.GetBytes(got, "metadata.user_id").String(); got != want {
 		t.Fatalf("metadata.user_id = %q, want %q", got, want)
 	}
@@ -104,7 +104,7 @@ func TestCanonCodexDropsTheAnthropicFields(t *testing.T) {
 		`"store":false,"stream":true,"metadata":{"user_id":"user_theirs"},` +
 		`"anthropic_version":"2023-06-01","anthropic_beta":["x"],` +
 		`"thinking":{"type":"enabled"}}`)
-	got := asSentCanon(provider.AsSentCodex, in, relay(provider.AsSentCodex))
+	got := asSentCanon(provider.AsSentCodex, in, asSentRelay(provider.AsSentCodex))
 	if !json.Valid(got) {
 		t.Fatalf("canon left invalid JSON: %s", got)
 	}
@@ -134,7 +134,7 @@ func TestCanonLeavesWhatItCannotRead(t *testing.T) {
 		{"the client's own", provider.AsSentClient, []byte(`{"store":false}`)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := asSentCanon(c.profile, c.body, relay(c.profile)); !bytes.Equal(got, c.body) {
+			if got := asSentCanon(c.profile, c.body, asSentRelay(c.profile)); !bytes.Equal(got, c.body) {
 				t.Fatalf("body was rewritten: %q -> %q", c.body, got)
 			}
 		})
@@ -186,12 +186,17 @@ func TestDecodeAsSentUndoesTheEncodings(t *testing.T) {
 				res.Header.Set("Content-Encoding", c.enc)
 			}
 			res.Body = io.NopCloser(bytes.NewReader(c.body))
-			got, err := decodeAsSent(res)
+			rc, err := decodeAsSent(res)
 			if err != nil {
 				t.Fatalf("decodeAsSent: %v", err)
 			}
-			if got.String() != plain {
-				t.Fatalf("body = %q, want %q", got.String(), plain)
+			defer rc.Close()
+			got, err := io.ReadAll(rc)
+			if err != nil {
+				t.Fatalf("read the decoded body: %v", err)
+			}
+			if string(got) != plain {
+				t.Fatalf("body = %q, want %q", got, plain)
 			}
 		})
 	}
@@ -205,11 +210,16 @@ func TestDecodeAsSentLeavesAnEncodingItCannotRead(t *testing.T) {
 		Header:     http.Header{"Content-Encoding": {"compress"}},
 		Body:       io.NopCloser(strings.NewReader("raw")),
 	}
-	got, err := decodeAsSent(res)
+	rc, err := decodeAsSent(res)
 	if err != nil {
 		t.Fatalf("decodeAsSent: %v", err)
 	}
-	if got.String() != "raw" {
-		t.Fatalf("body = %q", got.String())
+	defer rc.Close()
+	got, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatalf("read the decoded body: %v", err)
+	}
+	if string(got) != "raw" {
+		t.Fatalf("body = %q", got)
 	}
 }

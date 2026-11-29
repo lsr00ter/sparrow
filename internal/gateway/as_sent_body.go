@@ -1,7 +1,7 @@
 package gateway
 
 import (
-	"bytes"
+	"bufio"
 	"compress/flate"
 	"compress/gzip"
 	"compress/zlib"
@@ -350,25 +350,22 @@ func quoteJSON(s string) string {
 	return b.String()
 }
 
-// decodeAsSent reads the response body whatever encoding it arrived in.
+// decodeAsSent unwraps the response body whatever encoding it arrived in, as
+// the bytes arrive.
 //
 // The head a profile writes advertises gzip, deflate, br and zstd, so the
 // vendor answers in one of them, and http.ReadResponse hands the body back
 // exactly as it came. Everything downstream — the usage tee, the SSE parse,
-// the caller's own decoder — expects the bytes themselves.
+// the caller's own decoder — expects the bytes themselves. Nothing is read
+// ahead: a turn's reply is a stream, and a decoder that waited for the last
+// byte would hold the first token until it.
 //
 // An encoding magpie does not know is left alone rather than failed: the
 // caller gets what arrived, which is what it would have got without a
 // profile.
-func decodeAsSent(res *http.Response) (*bytes.Buffer, error) {
-	out := &bytes.Buffer{}
+func decodeAsSent(res *http.Response) (io.ReadCloser, error) {
 	if res == nil || res.Body == nil {
-		return out, nil
-	}
-	raw, err := io.ReadAll(res.Body)
-	res.Body.Close()
-	if err != nil {
-		return nil, err
+		return io.NopCloser(strings.NewReader("")), nil
 	}
 
 	var layers []string
@@ -382,49 +379,86 @@ func decodeAsSent(res *http.Response) (*bytes.Buffer, error) {
 	}
 	// the encodings are applied in the order they are listed, so they come
 	// off in the reverse
-	body := raw
+	body := res.Body
+	closers := []io.Closer{res.Body}
 	for i := len(layers) - 1; i >= 0; i-- {
-		body, err = decodeAsSentLayer(layers[i], body)
+		r, err := decodeAsSentLayer(layers[i], body)
 		if err != nil {
+			closeAsSent(closers)
 			return nil, err
 		}
+		body = r
+		closers = append(closers, r)
 	}
-	out.Write(body)
-	return out, nil
+	return &asSentDecoded{Reader: body, closers: closers}, nil
 }
 
-// decodeAsSentLayer undoes one Content-Encoding.
-func decodeAsSentLayer(enc string, in []byte) ([]byte, error) {
+// asSentDecoded is a decoded body: closing it closes every layer it was built
+// from, outermost first and the connection's own body last.
+type asSentDecoded struct {
+	io.Reader
+	closers []io.Closer
+}
+
+func (d *asSentDecoded) Close() error {
+	err := closeAsSent(d.closers)
+	d.closers = nil
+	return err
+}
+
+// closeAsSent closes every layer, outermost first, and reports the first error
+// it met rather than the last.
+func closeAsSent(closers []io.Closer) error {
+	var err error
+	for i := len(closers) - 1; i >= 0; i-- {
+		if cerr := closers[i].Close(); err == nil {
+			err = cerr
+		}
+	}
+	return err
+}
+
+// decodeAsSentLayer undoes one Content-Encoding, reading as it goes.
+func decodeAsSentLayer(enc string, in io.Reader) (io.ReadCloser, error) {
 	switch enc {
 	case "gzip", "x-gzip":
-		r, err := gzip.NewReader(bytes.NewReader(in))
-		if err != nil {
-			return nil, err
-		}
-		defer r.Close()
-		return io.ReadAll(r)
+		return gzip.NewReader(in)
 	case "deflate":
 		// both the zlib-wrapped and the raw stream are called deflate in the
-		// wild, and a vendor that means one will not say which
-		if r, err := zlib.NewReader(bytes.NewReader(in)); err == nil {
-			out, err := io.ReadAll(r)
-			r.Close()
-			if err == nil {
-				return out, nil
-			}
+		// wild, and a vendor that means one will not say which. The header is
+		// peeked rather than consumed, so the decoder reads the stream whole.
+		br := bufio.NewReader(in)
+		if head, err := br.Peek(2); err == nil && asSentZlibHeader(head) {
+			return zlib.NewReader(br)
 		}
-		r := flate.NewReader(bytes.NewReader(in))
-		defer r.Close()
-		return io.ReadAll(r)
+		return flate.NewReader(br), nil
 	case "br":
-		return io.ReadAll(brotli.NewReader(bytes.NewReader(in)))
+		// brotli's reader has nothing to release
+		return io.NopCloser(brotli.NewReader(bufio.NewReader(in))), nil
 	case "zstd":
-		r, err := zstd.NewReader(bytes.NewReader(in))
+		r, err := zstd.NewReader(in)
 		if err != nil {
 			return nil, err
 		}
-		defer r.Close()
-		return io.ReadAll(r)
+		return asSentZstd{r}, nil
 	}
-	return in, nil
+	// an encoding magpie cannot read: the bytes pass through as they arrived
+	return io.NopCloser(in), nil
+}
+
+// asSentZlibHeader reports whether a deflate stream carries the zlib wrapper:
+// a method byte whose low nibble is 8, a window size the format allows, and a
+// two-byte header that is a multiple of 31.
+func asSentZlibHeader(b []byte) bool {
+	return len(b) >= 2 && b[0]&0x0f == 8 && b[0]>>4 <= 7 &&
+		(uint16(b[0])<<8|uint16(b[1]))%31 == 0
+}
+
+// asSentZstd is a zstd decoder as an io.ReadCloser: Decoder.Close reports no
+// error, and there is none to report.
+type asSentZstd struct{ *zstd.Decoder }
+
+func (d asSentZstd) Close() error {
+	d.Decoder.Close()
+	return nil
 }

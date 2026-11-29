@@ -199,26 +199,59 @@ func writeAsSent(conn net.Conn, h *asSentHead, host, target string, body []byte)
 	return err
 }
 
-// readAsSent reads the response and parses it. The head the client sent
-// advertises every encoding it can read, and the vendor answers in one of
-// them: http.ReadResponse hands the body back as it arrived, so it is decoded
-// here before anything downstream parses it.
+// asSentIdle is how long a read waits for the reply to move. A turn that is
+// thinking has not stalled, and a turn that has stopped is not held open: the
+// deadline belongs to each read, not to the whole reply.
+const asSentIdle = 10 * time.Minute
+
+// readAsSent reads the response and parses it, with its body decoded and
+// streamed as it arrives. The head the client sent advertises every encoding
+// it can read and the vendor answers in one of them: http.ReadResponse hands
+// the body back as it came, so it is unwrapped here before anything downstream
+// parses it. Nothing waits for the whole body -- a turn's reply is a stream,
+// and buffering it would hold the first token until the last.
 func readAsSent(conn net.Conn, method string) (*http.Response, error) {
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(10 * time.Minute))
+	conn.SetDeadline(time.Now().Add(asSentIdle))
 	res, err := http.ReadResponse(bufio.NewReaderSize(conn, 64<<10), asSentRequestFor(method))
 	if err != nil {
+		conn.Close()
 		return nil, err
 	}
 	body, err := decodeAsSent(res)
 	if err != nil {
 		res.Body.Close()
+		conn.Close()
 		return nil, err
 	}
-	res.Body = io.NopCloser(body)
-	res.ContentLength = int64(body.Len())
+	res.Body = &asSentReplyBody{ReadCloser: body, conn: conn}
+	res.ContentLength = -1
 	res.Header.Del("Content-Length")
 	res.Header.Del("Transfer-Encoding")
+	res.Header.Del("Content-Encoding")
 	res.Uncompressed = true
 	return res, nil
+}
+
+// asSentReplyBody is the reply as it streams off the connection: every read
+// gets its own deadline, so a long turn is not cut off and a dead one is, and
+// closing it closes the connection it came in on.
+type asSentReplyBody struct {
+	io.ReadCloser
+	conn net.Conn
+}
+
+func (b *asSentReplyBody) Read(p []byte) (int, error) {
+	b.conn.SetDeadline(time.Now().Add(asSentIdle))
+	return b.ReadCloser.Read(p)
+}
+
+func (b *asSentReplyBody) Close() error {
+	// a caller that drops the body early (its own client went away) is not
+	// left waiting on a read that will never return
+	b.conn.SetDeadline(time.Now())
+	err := b.ReadCloser.Close()
+	if cerr := b.conn.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
