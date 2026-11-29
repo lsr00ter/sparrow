@@ -2569,7 +2569,7 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 		// a count doesn't wait for room in a MaxRPM's minute: one with
 		// none now is left out, and where none has room the estimate
 		// below says the count (rpm.go)
-		counts = slices.DeleteFunc(counts, func(c candidate) bool { return !s.rpms.free(c.who(), c.p.RPMLimit()) })
+		counts = slices.DeleteFunc(counts, func(c candidate) bool { return !s.rpms.free(rpmPlaces(c.p, c.who())) })
 		// of those resting, only the one back soonest (#1799)
 		counts = probeOne(counts)
 		// a conversation that stays strictly where it is is counted
@@ -4961,11 +4961,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				continue
 			}
 			var inMinute time.Duration
-			if err == nil && c.p.RPMLimit() > 0 {
-				// with a MaxRPM, it then waits for room in the minute, and
-				// goes counted in it; the requests it makes on the way
-				// count too (rpm.go)
-				if inMinute, err = s.rpms.wait(ctx, c.who(), c.p.RPMLimit(), rpmWait(c.p)); err != nil {
+			if places := rpmPlaces(c.p, c.who()); err == nil && limited(places) {
+				// with a MaxRPM, or a ProviderRPM, it then waits for room
+				// in the minute, and goes counted in it; the requests it
+				// makes on the way count too (rpm.go)
+				if inMinute, err = s.rpms.wait(ctx, places, rpmWait(c.p)); err != nil {
 					release()
 				} else {
 					ctx = s.paidFor(ctx, c.p, c.who())

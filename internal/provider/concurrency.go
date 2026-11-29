@@ -276,6 +276,19 @@ func (p Provider) RPMLimit() int {
 	return min(max(n, 0), MaxRPMLimit)
 }
 
+// ProviderRPMLimit is how many requests a minute all of p's keys and
+// accounts together may send the vendor, 0 for no limit: the provider's
+// ProviderRPM, counted as RPMLimit is, stored settings included.
+func (p Provider) ProviderRPMLimit() int {
+	n := p.ProviderRPM
+	if n == 0 && p.Account != nil {
+		if s, ok := storedPicks(p.ID); ok {
+			n = s.ProviderRPM
+		}
+	}
+	return min(max(n, 0), MaxRPMLimit)
+}
+
 // CheckRPM says what is wrong with a limit on requests a minute, nil when
 // nothing is.
 func CheckRPM(n int) error {
@@ -450,5 +463,19 @@ func SetRPM(id string, n int) error {
 		return err
 	}
 	p.MaxRPM = n
+	return Save(*p)
+}
+
+// SetProviderRPM sets how many requests a minute all of the provider's keys
+// or accounts together may send, 0 for no limit.
+func SetProviderRPM(id string, n int) error {
+	if err := CheckRPM(n); err != nil {
+		return err
+	}
+	p, err := Find(id)
+	if err != nil {
+		return err
+	}
+	p.ProviderRPM = n
 	return Save(*p)
 }

@@ -448,7 +448,7 @@ func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]
 			}
 			continue
 		}
-		if reserveNow(m) || !s.rpms.free(m.who(), m.p.RPMLimit()) {
+		if reserveNow(m) || !s.rpms.free(rpmPlaces(m.p, m.who())) {
 			continue
 		}
 		if rel, took := s.lanes.tryTake(m.who(), m.p.LaneLimit()); took {
@@ -482,7 +482,7 @@ func dropReserves(cands []candidate, i int, id string) []candidate {
 // ready is whether c's request would go at once: a slot free in its lane,
 // and room in its minute (rpm.go).
 func (s *Server) ready(c candidate) bool {
-	return s.lanes.free(c.who(), c.p.LaneLimit()) && s.rpms.free(c.who(), c.p.RPMLimit())
+	return s.lanes.free(c.who(), c.p.LaneLimit()) && s.rpms.free(rpmPlaces(c.p, c.who()))
 }
 
 // laneMessage tells the agent why its request was turned away by c's
