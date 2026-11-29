@@ -75,6 +75,7 @@ func TestAsSentOffers(t *testing.T) {
 		{"plain http", Provider{ID: "relay", Anthropic: "http://relay.example.com"}, []string{AsSentMagpie}},
 		{"no address", Provider{ID: "relay"}, []string{AsSentMagpie}},
 		{"vertex", Provider{ID: "claude", Preset: VertexPreset}, []string{AsSentMagpie}},
+		{"an account", Provider{ID: "claude", Anthropic: "https://api.anthropic.com", Account: &Account{}}, []string{AsSentMagpie}},
 		{"another magpie", Provider{ID: "there", Preset: RemoteMagpiePreset, Anthropic: "https://there.example.com"}, []string{AsSentMagpie}},
 	} {
 		if got := strings.Join(c.p.AsSentOffers(), ","); got != strings.Join(c.want, ",") {

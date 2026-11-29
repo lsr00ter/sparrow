@@ -49,7 +49,15 @@ func (p Provider) TakesAsSent() bool {
 func (p Provider) TakesAsSentProfile(profile string) bool {
 	switch profile {
 	case AsSentMagpie, AsSentOff, "":
+		// the one head every provider can wear, this one included
 		return true
+	}
+	// an account's provider signs with a login of its own, which a profile's
+	// head would discard, and already speaks its vendor's wire
+	if p.Account != nil {
+		return false
+	}
+	switch profile {
 	case AsSentClaude:
 		// a client's hello is spoken to a vendor, not to another magpie,
 		// and a Vertex provider answers on Google's API instead
