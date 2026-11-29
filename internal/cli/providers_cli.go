@@ -148,6 +148,7 @@ const providerUsage = `usage:
                                           past either a request is turned away with a 429 (0: no bound)
   magpie provider rpm <id> [n|off]        how many requests each account or key sends the vendor in any minute;
                                           one more waits for room, up to 2 minutes, then is turned away with a 429
+  magpie provider rpm-all <id> [n|off]    how many requests all its accounts or keys together send in any minute
   magpie provider at-once <id> [n|off|default]
                                           how many of its accounts or keys take requests at the same time, the first
                                           in the list; the next takes over when one runs out or fails (off: no limit,
@@ -735,6 +736,8 @@ func providerCmd(args []string) error {
 		return queueCmd(rest)
 	case "rpm":
 		return rpmCmd(rest)
+	case "rpm-all", "all-rpm", "total-rpm":
+		return rpmAllCmd(rest)
 	case "at-once", "accounts-at-once":
 		return atOnceCmd(rest)
 	case "refresh-every":
@@ -2365,6 +2368,48 @@ func rpmCmd(rest []string) error {
 		fmt.Printf("%s · each account or key: at most %d requests a minute\n", p.Name, n)
 	} else {
 		fmt.Printf("%s · each account or key: no limit on requests a minute\n", p.Name)
+	}
+	// a limit on all of them together is the other minute (rpm-all), and
+	// saying nothing about it here would read as none at all
+	if n := p.ProviderRPMLimit(); n > 0 {
+		fmt.Printf("%s · all of them together: at most %d requests a minute\n", p.Name, n)
+	}
+	return nil
+}
+
+// rpmAllCmd shows, or sets, how many requests a minute all of a provider's
+// keys or accounts together may send. Each key's own limit (rpm) bounds it
+// too: a provider with ten keys under a limit of 10 each sends 100 a
+// minute, which is what a vendor counts against the one account behind
+// them.
+func rpmAllCmd(rest []string) error {
+	if len(rest) < 1 || len(rest) > 2 {
+		return fmt.Errorf("magpie provider rpm-all <id> [n|off]")
+	}
+	p, err := provider.Find(rest[0])
+	if err != nil {
+		return err
+	}
+	if len(rest) > 1 {
+		n := 0
+		switch s := strings.ToLower(strings.TrimSpace(rest[1])); s {
+		case "off", "none", "no", "-":
+		default:
+			if n, err = strconv.Atoi(s); err != nil {
+				return fmt.Errorf("requests a minute is a whole number, or off, not %q", rest[1])
+			}
+		}
+		if err := provider.SetProviderRPM(p.ID, n); err != nil {
+			return err
+		}
+		if p, err = provider.Find(p.ID); err != nil {
+			return err
+		}
+	}
+	if n := p.ProviderRPMLimit(); n > 0 {
+		fmt.Printf("%s · all keys and accounts together: at most %d requests a minute\n", p.Name, n)
+	} else {
+		fmt.Printf("%s · all keys and accounts together: no limit on requests a minute\n", p.Name)
 	}
 	return nil
 }
