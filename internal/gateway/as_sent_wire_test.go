@@ -98,7 +98,7 @@ func clientRequest(target string) *http.Request {
 // TestClaudeHeadIsOnlyClaudes: whatever the client sent, the head is the
 // template's, with the credential in the one line the template keeps for it.
 func TestClaudeHeadIsOnlyClaudes(t *testing.T) {
-	tr := &asSentTransport{p: relay(provider.AsSentClaude), profile: provider.AsSentClaude}
+	tr := &asSentTransport{p: asSentRelay(provider.AsSentClaude), profile: provider.AsSentClaude}
 	req := clientRequest("https://relay.example/v1/messages")
 	body := []byte(`{"model":"m1"}`)
 	head := string(tr.headFor(claudeHeadTemplate(), req, body))
@@ -128,7 +128,7 @@ func TestClaudeHeadIsOnlyClaudes(t *testing.T) {
 // TestCodexHeadIsOnlyCodexs is the same guard for Codex, whose head carries
 // the identifiers a relay keys a session on.
 func TestCodexHeadIsOnlyCodexs(t *testing.T) {
-	tr := &asSentTransport{p: relay(provider.AsSentCodex), profile: provider.AsSentCodex}
+	tr := &asSentTransport{p: asSentRelay(provider.AsSentCodex), profile: provider.AsSentCodex}
 	req := clientRequest("https://relay.example/v1/responses")
 	req.Header.Set("X-Codex-Turn-Metadata", `{"installation_id":"11111111-1111-4111-8111-111111111111","session_id":"theirs"}`)
 	body := []byte(`{"model":"m1","store":false}`)
@@ -201,7 +201,7 @@ func headValue(head, name string) string {
 // TestHeadKeepsTheTemplatesOrder: the lines go out in the order the template
 // has them, not sorted.
 func TestHeadKeepsTheTemplatesOrder(t *testing.T) {
-	tr := &asSentTransport{p: relay(provider.AsSentClaude), profile: provider.AsSentClaude}
+	tr := &asSentTransport{p: asSentRelay(provider.AsSentClaude), profile: provider.AsSentClaude}
 	head := string(tr.headFor(claudeHeadTemplate(), clientRequest("https://relay.example/v1/messages"), nil))
 	var names []string
 	for i, line := range strings.Split(head, "\r\n") {
@@ -242,7 +242,7 @@ func TestClaudeTargetAsksForBeta(t *testing.T) {
 // TestTemplateForOnlyTheProfilesBase: a request to a base the profile is not
 // about goes as magpie sends it.
 func TestTemplateForOnlyTheProfilesBase(t *testing.T) {
-	p := relay(provider.AsSentClaude)
+	p := asSentRelay(provider.AsSentClaude)
 	claude := &asSentTransport{p: p, profile: provider.AsSentClaude}
 	if _, ok := claude.templateFor(httptest.NewRequest("POST", "https://relay.example/v1/messages", nil)); !ok {
 		t.Error("a Messages request did not take Claude Code's head")
@@ -254,7 +254,7 @@ func TestTemplateForOnlyTheProfilesBase(t *testing.T) {
 		t.Error("another host took Claude Code's head")
 	}
 
-	codex := &asSentTransport{p: relay(provider.AsSentCodex), profile: provider.AsSentCodex}
+	codex := &asSentTransport{p: asSentRelay(provider.AsSentCodex), profile: provider.AsSentCodex}
 	if _, ok := codex.templateFor(httptest.NewRequest("POST", "https://relay.example/v1/responses", nil)); !ok {
 		t.Error("a Responses request did not take Codex's head")
 	}
@@ -300,7 +300,7 @@ func TestNewAsSentTransportOnlyForTheNamedProfiles(t *testing.T) {
 		{provider.AsSentOff, false},
 		{"", false},
 	} {
-		if got := newAsSentTransport(relay(c.asSent), nil) != nil; got != c.want {
+		if got := newAsSentTransport(asSentRelay(c.asSent), nil) != nil; got != c.want {
 			t.Errorf("%q: transport = %v, want %v", c.asSent, got, c.want)
 		}
 	}
@@ -317,7 +317,7 @@ func TestRoundTripLeavesOtherRequestsAlone(t *testing.T) {
 			Request:    req,
 		}, nil
 	})
-	tr := &asSentTransport{p: relay(provider.AsSentClaude), profile: provider.AsSentClaude, base: base}
+	tr := &asSentTransport{p: asSentRelay(provider.AsSentClaude), profile: provider.AsSentClaude, base: base}
 	req := clientRequest("https://other.example/v1/chat/completions")
 	res, err := tr.RoundTrip(req)
 	if err != nil {
@@ -335,8 +335,8 @@ func TestRoundTripLeavesOtherRequestsAlone(t *testing.T) {
 // TestAsSentIdentifiersAreStablePerProvider: the same provider presents the
 // same client every turn, and two providers never present the same one.
 func TestAsSentIdentifiersAreStablePerProvider(t *testing.T) {
-	a := relay(provider.AsSentCodex)
-	b := relay(provider.AsSentCodex)
+	a := asSentRelay(provider.AsSentCodex)
+	b := asSentRelay(provider.AsSentCodex)
 	b.ID = "p2"
 
 	if asSentUUID(a, "codex-session") != asSentUUID(a, "codex-session") {

@@ -131,7 +131,7 @@ func (t *asSentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	body = asSentCanon(t.profile, body, t.p)
 	head := t.headFor(tpl, req, body)
-	conn, err := asSentDialTo(req.Context(), t.profile, req.URL.Hostname(), req.URL.Port(), req.URL.Host)
+	conn, err := asSentDialTo(req.Context(), t.profile, req.URL.Hostname(), req.URL.Port())
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +290,7 @@ func asSentReadBody(req *http.Request) ([]byte, error) {
 }
 
 // asSentDialTo opens the connection the profile writes to.
-func asSentDialTo(ctx context.Context, profile, host, port, hostHeader string) (net.Conn, error) {
+func asSentDialTo(ctx context.Context, profile, host, port string) (net.Conn, error) {
 	if port == "" {
 		port = "443"
 	}

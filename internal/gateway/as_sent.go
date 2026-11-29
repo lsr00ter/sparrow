@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	utls "github.com/refraction-networking/utls"
@@ -64,9 +65,14 @@ func asSentProfile(p provider.Provider, to provider.Protocol, h *asSentHead) str
 }
 
 // asSentWanted is whether the request goes down the byte pipe, which only
-// the client's own profile does.
+// the client's own profile does -- and only when the provider names an address
+// of its own to dial (asSentTarget).
 func asSentWanted(p provider.Provider, to provider.Protocol, h *asSentHead) bool {
-	return asSentProfile(p, to, h) == provider.AsSentClient
+	if asSentProfile(p, to, h) != provider.AsSentClient {
+		return false
+	}
+	_, _, _, ok := asSentTarget(p, to)
+	return ok
 }
 
 // forwardAsSent sends one request down the byte pipe, with the client's own
@@ -74,25 +80,38 @@ func asSentWanted(p provider.Provider, to provider.Protocol, h *asSentHead) bool
 // have parsed it. body is the head's body, whole: the caller has already
 // checked that the tap has all of it.
 func (s *Server) forwardAsSent(ctx context.Context, p provider.Provider, to provider.Protocol, h *asSentHead, body []byte) (*http.Response, error) {
-	if h == nil || !h.whole() {
-		// nothing to replay: magpie's own request, as it built it
-		return nil, errors.New("as-sent: no request to replay")
+	host, port, prefix, ok := asSentTarget(p, to)
+	if !ok {
+		return nil, errors.New("as-sent: no address to dial")
 	}
-	conn, err := asSentDial(ctx, p, provider.AsSentClient, h)
+	conn, err := asSentDial(ctx, p, to, provider.AsSentClient)
 	if err != nil {
 		return nil, err
 	}
-	if err := writeAsSent(conn, h); err != nil {
+	target := h.target
+	if prefix != "" && strings.HasPrefix(target, "/") {
+		// the provider's base carries a path (a /v1, say) and the client's own
+		// head knows nothing of it: the request line is the base's path, then
+		// the client's
+		target = prefix + target
+	}
+	if err := writeAsSent(conn, h, asSentHostHeader(host, port), target, body); err != nil {
 		conn.Close()
 		return nil, err
 	}
 	return readAsSent(conn, h.method)
 }
 
-// asSentDial opens the connection the pipe writes to: TCP to the head's own
-// host, then the profile's hello.
-func asSentDial(ctx context.Context, p provider.Provider, profile string, h *asSentHead) (net.Conn, error) {
-	host, port := asSentHostPort(h)
+// asSentDial opens the connection the pipe writes to: TCP to the provider's own
+// address, then the profile's hello. The address is the provider's, never the
+// one the client's head named -- that one is whatever the client was pointed
+// at, magpie itself in the deployment this runs in, and it is the client's to
+// choose rather than magpie's to dial.
+func asSentDial(ctx context.Context, p provider.Provider, to provider.Protocol, profile string) (net.Conn, error) {
+	host, port, _, ok := asSentTarget(p, to)
+	if !ok {
+		return nil, errors.New("as-sent: no address to dial")
+	}
 	conn, err := asSentDialTCP(ctx, host, port)
 	if err != nil {
 		return nil, err
@@ -110,38 +129,30 @@ func asSentDial(ctx context.Context, p provider.Provider, profile string, h *asS
 	return tlsConn, nil
 }
 
-// asSentHostPort is the host and port the client's head asked for.
-func asSentHostPort(h *asSentHead) (string, string) {
-	host := h.header("host")
-	if host == "" {
-		host = h.target
+// asSentTarget is the address the client's own bytes are dialled to: the
+// provider's own base, in the protocol this request speaks. A base that is not
+// https, or names no host, has no address to dial, and the request goes as
+// magpie built it (asSentWanted).
+func asSentTarget(p provider.Provider, to provider.Protocol) (host, port, prefix string, ok bool) {
+	u, err := url.Parse(p.Base(to))
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return "", "", "", false
 	}
-	if u, err := url.Parse("//" + host); err == nil && u.Host != "" {
-		host = u.Host
+	port = u.Port()
+	if port == "" {
+		port = "443"
 	}
-	port := "443"
-	if i := lastColon(host); i >= 0 && !hasBrackets(host) {
-		host, port = host[:i], host[i+1:]
-	}
-	return host, port
+	return u.Hostname(), port, strings.TrimRight(u.EscapedPath(), "/"), true
 }
 
-func lastColon(s string) int {
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == ':' {
-			return i
-		}
+// asSentHostHeader is the Host line written for host:port: the host alone on
+// the port a vendor's own clients leave implicit.
+func asSentHostHeader(host, port string) string {
+	h := net.JoinHostPort(host, port)
+	if port == "443" {
+		h = strings.TrimSuffix(h, ":443")
 	}
-	return -1
-}
-
-func hasBrackets(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] == ']' {
-			return true
-		}
-	}
-	return false
+	return h
 }
 
 // asSentHello is the hello the named profile opens with.
@@ -175,15 +186,16 @@ func asSentHandshake(ctx context.Context, conn net.Conn, spec *utls.ClientHelloS
 	return tlsConn, nil
 }
 
-// writeAsSent writes the client's head and body to the connection.
-func writeAsSent(conn net.Conn, h *asSentHead) error {
-	if _, err := conn.Write(asSentHeadBytes(h)); err != nil {
+// writeAsSent writes the client's head and body to the connection. host and
+// target are the provider's; everything else in the head is the client's.
+func writeAsSent(conn net.Conn, h *asSentHead, host, target string, body []byte) error {
+	if _, err := conn.Write(asSentHeadBytes(h, host, target)); err != nil {
 		return err
 	}
-	if len(h.body) == 0 {
+	if len(body) == 0 {
 		return nil
 	}
-	_, err := conn.Write(h.body)
+	_, err := conn.Write(body)
 	return err
 }
 
