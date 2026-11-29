@@ -1,0 +1,23 @@
+POST /v1/messages?beta=true HTTP/1.1
+Accept: application/json
+Content-Type: application/json
+User-Agent: claude-cli/2.1.332 (external, sdk-cli)
+X-Claude-Code-Session-Id: 2540ed6f-a854-4285-be9e-cf2fc68fe487
+X-Stainless-Arch: arm64
+X-Stainless-Lang: js
+X-Stainless-OS: MacOS
+X-Stainless-Package-Version: 0.128.0
+X-Stainless-Retry-Count: 0
+X-Stainless-Runtime: node
+X-Stainless-Runtime-Version: v26.12.1
+X-Stainless-Timeout: 3000
+anthropic-beta: claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,effort-2025-11-24
+anthropic-dangerous-direct-browser-access: true
+anthropic-version: 2023-06-01
+x-api-key: <key>
+x-app: cli
+Connection: keep-alive
+Host: 127.0.0.1:63599
+Accept-Encoding: gzip, deflate, br, zstd
+Content-Length: 78497
+

@@ -1,0 +1,339 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/yetone/magpie/internal/provider"
+)
+
+// as-sent wire: the profile's head and hello, on every request a provider
+// sends.
+//
+// The head the client sent is discarded whole, not merged with the profile's:
+// a relay that serves one agent reads any second identity in the same request
+// as another client's, and the two sets of x-stainless-*, originator and
+// session-id lines cannot both be that agent's. What survives is the one
+// credential the provider's Sign wrote.
+//
+// It is a RoundTripper rather than a step in forwardOnce because every request
+// a provider sends has to wear the profile, not only its turns: the model
+// list, a test, a balance and a quota all go through p.Do (provider's
+// plugins.go), and one place covers them all.
+
+func init() {
+	provider.WireTransport = newAsSentTransport
+}
+
+//go:embed testdata/claude_code_head.txt
+var claudeHeadTxt string
+
+//go:embed testdata/codex_head.txt
+var codexHeadTxt string
+
+// headTemplate is a captured head: the request line and the lines after it,
+// in the order and casing the client wrote them.
+type headTemplate struct {
+	requestLine [3]string
+	lines       [][2]string
+}
+
+// parseHeadTemplate reads a captured head.
+func parseHeadTemplate(txt string) *headTemplate {
+	lines := strings.Split(strings.ReplaceAll(txt, "\r\n", "\n"), "\n")
+	t := &headTemplate{}
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		if t.requestLine[0] == "" {
+			if parts := strings.SplitN(line, " ", 3); len(parts) == 3 {
+				t.requestLine = [3]string{parts[0], parts[1], parts[2]}
+				continue
+			}
+			continue
+		}
+		name, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		t.lines = append(t.lines, [2]string{name, strings.TrimLeft(value, " \t")})
+	}
+	return t
+}
+
+var (
+	claudeHeadOnce sync.Once
+	claudeHead     *headTemplate
+	codexHeadOnce  sync.Once
+	codexHead      *headTemplate
+)
+
+func claudeHeadTemplate() *headTemplate {
+	claudeHeadOnce.Do(func() { claudeHead = parseHeadTemplate(claudeHeadTxt) })
+	return claudeHead
+}
+
+func codexHeadTemplate() *headTemplate {
+	codexHeadOnce.Do(func() { codexHead = parseHeadTemplate(codexHeadTxt) })
+	return codexHead
+}
+
+// asSentTransport sends a provider's requests in its profile's own shape.
+type asSentTransport struct {
+	p       provider.Provider
+	profile string
+	base    http.RoundTripper
+}
+
+// newAsSentTransport is the transport a provider's profile asks for, or nil
+// when it asks for magpie's own head.
+func newAsSentTransport(p provider.Provider, base http.RoundTripper) http.RoundTripper {
+	switch p.AsSent {
+	case provider.AsSentClaude, provider.AsSentCodex:
+		return &asSentTransport{p: p, profile: p.AsSent, base: base}
+	}
+	return nil
+}
+
+// under is the transport a request that is not this profile's goes through.
+func (t *asSentTransport) under() http.RoundTripper {
+	if t.base != nil {
+		return t.base
+	}
+	return http.DefaultTransport
+}
+
+// RoundTrip sends req as the profile wrote it, or as magpie would when it is
+// not the profile's request at all.
+func (t *asSentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	tpl, ok := t.templateFor(req)
+	if !ok {
+		return t.under().RoundTrip(req)
+	}
+	body, err := asSentReadBody(req)
+	if err != nil {
+		return nil, err
+	}
+	body = asSentCanon(t.profile, body, t.p)
+	head := t.headFor(tpl, req, body)
+	conn, err := asSentDialTo(req.Context(), t.profile, req.URL.Hostname(), req.URL.Port(), req.URL.Host)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := conn.Write(head); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if len(body) > 0 {
+		if _, err := conn.Write(body); err != nil {
+			conn.Close()
+			return nil, err
+		}
+	}
+	res, err := readAsSent(conn, req.Method)
+	if err != nil {
+		return nil, err
+	}
+	res.Request = req
+	return res, nil
+}
+
+// templateFor is the head this request wears, and whether the profile applies
+// to it at all: a request to a base the profile is not about goes as magpie
+// sends it.
+func (t *asSentTransport) templateFor(req *http.Request) (*headTemplate, bool) {
+	switch t.profile {
+	case provider.AsSentClaude:
+		if !asSentUnder(req.URL.String(), t.p.Base(provider.Anthropic)) {
+			return nil, false
+		}
+		return claudeHeadTemplate(), true
+	case provider.AsSentCodex:
+		if !asSentUnder(req.URL.String(), t.p.Base(provider.Responses)) {
+			return nil, false
+		}
+		return codexHeadTemplate(), true
+	}
+	return nil, false
+}
+
+// asSentUnder is whether url is base or below it.
+func asSentUnder(url, base string) bool {
+	if base == "" {
+		return false
+	}
+	base = strings.TrimSuffix(base, "/")
+	return url == base || strings.HasPrefix(url, base+"/") || strings.HasPrefix(url, base+"?")
+}
+
+// headFor is the profile's head, carrying this request's target, credential
+// and length.
+func (t *asSentTransport) headFor(tpl *headTemplate, req *http.Request, body []byte) []byte {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "%s %s %s\r\n", tpl.requestLine[0], t.targetFor(tpl, req), tpl.requestLine[2])
+	cred := asSentCredentials(req)
+	usedCred := false
+	for _, l := range tpl.lines {
+		name, value := l[0], l[1]
+		switch strings.ToLower(name) {
+		case "host":
+			value = req.URL.Host
+		case "content-length":
+			value = strconv.Itoa(len(body))
+		case "authorization", "x-api-key", "api-key":
+			// the one credential the provider's Sign wrote, under the name
+			// the provider actually uses
+			if usedCred || len(cred) == 0 {
+				continue
+			}
+			name, value = cred[0][0], cred[0][1]
+			usedCred = true
+		default:
+			value = t.identityFor(name, value)
+		}
+		b.WriteString(name)
+		b.WriteString(": ")
+		b.WriteString(value)
+		b.WriteString("\r\n")
+	}
+	if !usedCred && len(cred) > 0 {
+		b.WriteString(cred[0][0] + ": " + cred[0][1] + "\r\n")
+	}
+	b.WriteString("\r\n")
+	return b.Bytes()
+}
+
+// targetFor is the request line's target. Claude Code asks for Messages with
+// ?beta=true, and a relay that serves it alone reads the bare path as an SDK's
+// request.
+func (t *asSentTransport) targetFor(tpl *headTemplate, req *http.Request) string {
+	target := req.URL.RequestURI()
+	if t.profile == provider.AsSentClaude && req.URL.Path == "/v1/messages" && req.URL.RawQuery == "" {
+		target += "?beta=true"
+	}
+	return target
+}
+
+// identityFor is the line's value: the template's, but with the identifiers
+// the client makes up for itself replaced by magpie's, stable per provider so
+// a relay sees one client rather than a new one per turn.
+func (t *asSentTransport) identityFor(name, value string) string {
+	switch strings.ToLower(name) {
+	case "x-codex-turn-metadata":
+		return t.codexTurnMetadata()
+	case "x-codex-window-id":
+		return asSentUUID(t.p, "codex-session") + ":0"
+	case "x-client-request-id", "session-id", "thread-id":
+		return asSentUUID(t.p, "codex-session")
+	case "x-claude-code-session-id":
+		return asSentUUID(t.p, "claude-session")
+	}
+	return value
+}
+
+// codexTurnMetadata is the turn block Codex puts on every request. Every id
+// in it is magpie's, and the turn starts now.
+func (t *asSentTransport) codexTurnMetadata() string {
+	session := asSentUUID(t.p, "codex-session")
+	turn := uuid.NewString()
+	return `{"installation_id":` + quoteJSON(asSentUUID(t.p, "codex-install")) +
+		`,"session_id":` + quoteJSON(session) +
+		`,"thread_id":` + quoteJSON(session) +
+		`,"agent_name":"/root"` +
+		`,"turn_id":` + quoteJSON(turn) +
+		`,"window_id":` + quoteJSON(session+":0") +
+		`,"request_kind":"turn"` +
+		`,"root_turn_id":` + quoteJSON(turn) +
+		`,"thread_source":"user"` +
+		`,"sandbox":"seatbelt"` +
+		`,"sandbox_mode":"read-only"` +
+		`,"auto_review_enabled":false` +
+		`,"node_repl_auto_review_required":false` +
+		`,"node_repl_disabled":false` +
+		`,"turn_started_at_unix_ms":` + strconv.FormatInt(time.Now().UnixMilli(), 10) + `}`
+}
+
+// asSentCredentials is the credential the provider's Sign wrote, under the
+// name it wrote it.
+func asSentCredentials(req *http.Request) [][2]string {
+	var out [][2]string
+	for _, name := range []string{"x-api-key", "authorization", "api-key"} {
+		if v := req.Header.Get(name); v != "" {
+			out = append(out, [2]string{name, v})
+		}
+	}
+	return out
+}
+
+// asSentReadBody is the request's body, read once.
+func asSentReadBody(req *http.Request) ([]byte, error) {
+	if req.Body == nil {
+		return nil, nil
+	}
+	defer req.Body.Close()
+	return io.ReadAll(req.Body)
+}
+
+// asSentDialTo opens the connection the profile writes to.
+func asSentDialTo(ctx context.Context, profile, host, port, hostHeader string) (net.Conn, error) {
+	if port == "" {
+		port = "443"
+	}
+	conn, err := asSentDialTCP(ctx, host, port)
+	if err != nil {
+		return nil, err
+	}
+	spec, err := asSentHello(profile)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	tlsConn, err := asSentHandshake(ctx, conn, spec, host)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return tlsConn, nil
+}
+
+// asSentHex is a stable hex name for p, the same on every turn.
+func asSentHex(p provider.Provider, purpose string, n int) string {
+	sum := asSentMAC(p, purpose)
+	return hex.EncodeToString(sum[:n])
+}
+
+// asSentUUID is a stable UUID for p, the same on every turn.
+func asSentUUID(p provider.Provider, purpose string) string {
+	sum := asSentMAC(p, purpose)
+	var u uuid.UUID
+	copy(u[:], sum[:16])
+	u[6] = (u[6] & 0x0f) | 0x40 // version 4
+	u[8] = (u[8] & 0x3f) | 0x80 // RFC 4122 variant
+	return u.String()
+}
+
+// asSentMAC is the name p's own identifiers are derived from. The provider's
+// key is the secret, so two providers never present the same client, and
+// nothing about the machine that runs magpie is in it.
+func asSentMAC(p provider.Provider, purpose string) [32]byte {
+	mac := hmac.New(sha256.New, []byte(p.Key))
+	mac.Write([]byte("magpie-as-sent/" + purpose + "/" + p.ID))
+	var out [32]byte
+	copy(out[:], mac.Sum(nil))
+	return out
+}

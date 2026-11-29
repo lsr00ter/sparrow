@@ -6804,6 +6804,12 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 		// which images a try named by file (deepseek_files.go)
 		ctx = context.WithValue(ctx, dsSentKey{}, &dsSent{})
 	}
+	// the request goes on as its client wrote it, before any of the tries
+	// below: each of them re-fits the body, and a byte pipe that re-fits it
+	// is one the vendor reads as another client's (as_sent.go)
+	if h := asSentHeadFrom(ctx); asSentWanted(p, to, in, h) {
+		return s.forwardAsSent(ctx, p, to, in, h)
+	}
 	res, err = s.forwardOnce(ctx, p, to, path, body, in)
 	if err != nil {
 		// a Remote magpie whose computer came back at another address
