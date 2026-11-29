@@ -16,7 +16,9 @@ func (s *Server) Front() http.Handler {
 	// the goroutine dump ahead of lanGuard too, whose allow list reads
 	// settings.json under its lock (dumpFirst)
 	// (socketEntry: a socket's turns go through all of it again)
-	s.frontOnce.Do(func() { s.front = socketEntry(s.dumpFirst(lanGuard(s.Handler()))) })
+	// the head is claimed once, ahead of everything: serve calls forward
+	// again for a retry, and claiming there would take the next request's
+	s.frontOnce.Do(func() { s.front = socketEntry(s.dumpFirst(lanGuard(s.claimAsSent(s.Handler())))) })
 	return s.front
 }
 
