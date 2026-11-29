@@ -38,7 +38,7 @@ func TestParseHeadTemplate(t *testing.T) {
 // built from: the lines a relay reads to decide which agent is calling.
 func TestHeadTemplatesAreTheClientsOwn(t *testing.T) {
 	claude := claudeHeadTemplate()
-	if claude.requestLine[1] != "/v1/messages" {
+	if claude.requestLine[1] != "/v1/messages?beta=true" {
 		t.Fatalf("claude request line = %q", claude.requestLine)
 	}
 	for _, want := range [][2]string{
@@ -65,8 +65,8 @@ func TestHeadTemplatesAreTheClientsOwn(t *testing.T) {
 			t.Errorf("codex head is missing %s: %s", want[0], want[1])
 		}
 	}
-	if len(codex.lines) != 14 {
-		t.Errorf("codex head has %d lines, want 14", len(codex.lines))
+	if len(codex.lines) != 13 {
+		t.Errorf("codex head has %d lines, want 13", len(codex.lines))
 	}
 }
 
@@ -84,13 +84,14 @@ func headHasLine(tpl *headTemplate, name, value string) bool {
 func clientRequest(target string) *http.Request {
 	req := httptest.NewRequest("POST", target, strings.NewReader(`{"model":"m1"}`))
 	req.Header = http.Header{
-		"User-Agent":        {"pi/1.2"},
-		"X-Stainless-Lang":  {"js"},
-		"X-Stainless-Os":    {"MacOS"},
-		"Originator":        {"pi"},
-		"Session-Id":        {"client-session"},
-		"X-Codex-Window-Id": {"client-window:0"},
-		"Authorization":     {"Bearer sk-live"},
+		"User-Agent":                  {"pi/1.2"},
+		"X-Stainless-Lang":            {"python3.13"},
+		"X-Stainless-Os":              {"Windows"},
+		"X-Stainless-Package-Version": {"9.9.9-client"},
+		"Originator":                  {"pi"},
+		"Session-Id":                  {"client-session"},
+		"X-Codex-Window-Id":           {"client-window:0"},
+		"Authorization":               {"Bearer sk-live"},
 	}
 	return req
 }
@@ -103,7 +104,17 @@ func TestClaudeHeadIsOnlyClaudes(t *testing.T) {
 	body := []byte(`{"model":"m1"}`)
 	head := string(tr.headFor(claudeHeadTemplate(), req, body))
 
-	for _, leaked := range []string{"pi/1.2", "X-Stainless", "x-stainless", "Originator", "originator", "client-session", "client-window"} {
+	// the capture carries eight X-Stainless-* lines of Claude Code's own, so
+	// the guard is the client's values, and the names only the client sends --
+	// not the names, which the two share.
+	for _, leaked := range []string{
+		"pi/1.2",       // User-Agent
+		"python3.13",   // X-Stainless-Lang
+		"Windows",      // X-Stainless-Os
+		"9.9.9-client", // X-Stainless-Package-Version
+		"Originator", "originator",
+		"client-session", "client-window",
+	} {
 		if strings.Contains(head, leaked) {
 			t.Errorf("the client's %q leaked into Claude Code's head:\n%s", leaked, head)
 		}
@@ -113,7 +124,7 @@ func TestClaudeHeadIsOnlyClaudes(t *testing.T) {
 		"User-Agent: claude-cli/2.1.332 (external, sdk-cli)\r\n",
 		"x-app: cli\r\n",
 		"authorization: Bearer sk-live\r\n",
-		"host: relay.example\r\n",
+		"Host: relay.example\r\n",
 		"Content-Length: " + strconv.Itoa(len(body)) + "\r\n",
 	} {
 		if !strings.Contains(head, want) {

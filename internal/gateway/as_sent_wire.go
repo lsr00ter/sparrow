@@ -154,22 +154,45 @@ func (t *asSentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // templateFor is the head this request wears, and whether the profile applies
-// to it at all: a request to a base the profile is not about goes as magpie
-// sends it.
+// to it at all: a request to a base the profile is not about, or to a path its
+// client never calls, goes as magpie sends it.
 func (t *asSentTransport) templateFor(req *http.Request) (*headTemplate, bool) {
+	var base string
+	var tpl *headTemplate
 	switch t.profile {
 	case provider.AsSentClaude:
-		if !asSentUnder(req.URL.String(), t.p.Base(provider.Anthropic)) {
-			return nil, false
-		}
-		return claudeHeadTemplate(), true
+		base, tpl = t.p.Base(provider.Anthropic), claudeHeadTemplate()
 	case provider.AsSentCodex:
-		if !asSentUnder(req.URL.String(), t.p.Base(provider.Responses)) {
-			return nil, false
-		}
-		return codexHeadTemplate(), true
+		base, tpl = t.p.Base(provider.Responses), codexHeadTemplate()
+	default:
+		return nil, false
 	}
-	return nil, false
+	if !asSentUnder(req.URL.String(), base) || !asSentCalls(t.profile, req.URL.Path) {
+		return nil, false
+	}
+	return tpl, true
+}
+
+// asSentPaths are the paths each profile's client calls, as the tail of the
+// request path: a provider's base may carry a prefix of its own, so
+// /anthropic/v1/messages is Messages as much as /v1/messages is.
+//
+// A request under the same base to a path the client never calls is not the
+// client's, and does not wear its head: a relay that reads originator:
+// codex_exec on a Chat Completions call has been told a lie no Codex tells.
+var asSentPaths = map[string][]string{
+	provider.AsSentClaude: {"/messages", "/messages/count_tokens", "/models"},
+	provider.AsSentCodex:  {"/responses", "/models", "/alpha/search"},
+}
+
+// asSentCalls is whether path is one the profile's client calls.
+func asSentCalls(profile, path string) bool {
+	for _, p := range asSentPaths[profile] {
+		if strings.HasSuffix(path, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // asSentUnder is whether url is base or below it.
