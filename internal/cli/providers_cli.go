@@ -44,6 +44,11 @@ const providerUsage = `usage:
   magpie provider set <id> k=v…           change a provider's settings, with the same k=v pairs as add;
                                           codex=as-sent sends Codex's Responses requests as Codex sent them
                                           (a relay that checks they are Codex's own), codex=default fits them;
+                                          as-sent=magpie, the default, sends every request as magpie builds it;
+                                          as-sent=claude sends it as Claude Code wrote it, as-sent=codex as Codex did
+                                          (the TLS hello, the headers in their order and case, the body), whichever
+                                          client asked; as-sent=client sends the client's own bytes instead, machine
+                                          it came from and all, so only where that client is the one the relay serves;
                                           user-agent=agent, the default, sends the User-Agent the agent gave
                                           (pi, opencode…); user-agent=magpie sends magpie's in its place;
                                           compaction=native asks the provider Codex's own compaction and hands
@@ -1374,6 +1379,39 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 				p.CodexAsSent = false
 			default:
 				return fmt.Errorf("codex=as-sent|default, not %q", v)
+			}
+		case "as-sent":
+			// the one profile every request to it wears: default (magpie's
+			// own head, and what a provider added now gets), magpie, claude,
+			// codex, or client — the client's own bytes, opt-in, for a relay
+			// that reads one client alone and refuses anything magpie built
+			// (Provider.AsSent, provider/as_sent.go)
+			prof := strings.ToLower(strings.TrimSpace(v))
+			if prof == "" {
+				prof = "default"
+			}
+			switch prof {
+			case "default", "auto":
+				p.AsSent = ""
+			case "magpie", "off", "no", "rewrite":
+				p.AsSent = provider.AsSentMagpie
+			case "claude", "claude-code":
+				if !p.TakesAsSentProfile(provider.AsSentClaude) {
+					return fmt.Errorf("%s isn't on Anthropic's API over TLS, where Claude Code's profile goes", p.Name)
+				}
+				p.AsSent = provider.AsSentClaude
+			case "codex":
+				if !p.TakesAsSentProfile(provider.AsSentCodex) {
+					return fmt.Errorf("%s isn't on the Responses API over TLS, where Codex's profile goes", p.Name)
+				}
+				p.AsSent = provider.AsSentCodex
+			case "client", "on", "yes", "as-sent":
+				if !p.TakesAsSent() {
+					return fmt.Errorf("%s isn't on Anthropic's or the Responses API over TLS, where the client's own bytes go", p.Name)
+				}
+				p.AsSent = provider.AsSentClient
+			default:
+				return fmt.Errorf("as-sent=default|magpie|claude|codex|client, not %q", v)
 			}
 		case "image-files":
 			// off: DeepSeek's own API is sent an agent's images inline on
