@@ -1121,6 +1121,9 @@ func firstOf(ss ...string) string {
 // request log here, whichever way it goes: a plugin's fetch and a client
 // of the account's own pass no transport that would.
 func (p Provider) Do(client *http.Client, req *http.Request) (*http.Response, error) {
+	// the provider's wire profile, on the one client every request it sends
+	// goes through (wire.go), so a call site cannot miss it
+	client = p.withWire(client)
 	if ctx := req.Context(); probelog.Pending(ctx) {
 		start := time.Now()
 		req = req.WithContext(probelog.Taken(ctx))

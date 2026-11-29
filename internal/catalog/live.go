@@ -916,7 +916,9 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 				return nil, nil, err
 			}
 		}
-		res, err := http.DefaultClient.Do(req)
+		// the provider's wire profile, where it asks for one: a relay that
+		// serves one client alone refuses a list asked for in another's head
+		res, err := listClient(ctx).Do(req)
 		if err != nil {
 			return nil, nil, err
 		}

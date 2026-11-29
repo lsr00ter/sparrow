@@ -23,3 +23,36 @@ func listSignerOf(ctx context.Context) func(*http.Request) error {
 	sign, _ := ctx.Value(listSignerKey{}).(func(*http.Request) error)
 	return sign
 }
+
+// listTransportKey is the context key for the transport a model list's
+// requests go through.
+type listTransportKey struct{}
+
+// WithListTransport is ctx with every request for a model list sent through
+// rt, for a provider whose wire profile the list has to carry too
+// (gateway's as_sent_wire.go): a relay that turns away anything but its own
+// client turns away a list asked for in magpie's own head, and the provider
+// then shows no models.
+func WithListTransport(ctx context.Context, rt http.RoundTripper) context.Context {
+	if rt == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, listTransportKey{}, rt)
+}
+
+// listTransportOf is the transport ctx was made with, or nil.
+func listTransportOf(ctx context.Context) http.RoundTripper {
+	rt, _ := ctx.Value(listTransportKey{}).(http.RoundTripper)
+	return rt
+}
+
+// listClient is the client a model list's requests go through.
+func listClient(ctx context.Context) *http.Client {
+	rt := listTransportOf(ctx)
+	if rt == nil {
+		return http.DefaultClient
+	}
+	c := *http.DefaultClient
+	c.Transport = rt
+	return &c
+}

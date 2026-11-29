@@ -853,6 +853,9 @@ type fetched struct {
 // of the agents' model lists and of a model's own protocol setting.
 func (p Provider) fetchOne(ctx context.Context) (fetched, error) {
 	ctx = p.ownRequests(ctx, probelog.KindList) // a detection's list too
+	// the list carries the provider's wire profile as its turns do, or a
+	// relay that serves one client alone answers it with nothing
+	ctx = catalog.WithListTransport(ctx, wireFor(p, nil))
 	if p.SignsWithAccessKey() {
 		// Mantle's list, signed as its requests are (#7687)
 		ctx = catalog.WithListSigner(ctx, func(r *http.Request) error { return p.signAWS(r, nil) })
