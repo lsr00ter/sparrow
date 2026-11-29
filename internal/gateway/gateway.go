@@ -7327,14 +7327,18 @@ func claudeCodeAsks(r *http.Request) bool {
 }
 
 // claudeCodeHeader is one of the headers Claude Code tells itself by: its
-// User-Agent, x-app, the anthropic- ones, its SDK's X-Stainless- ones and
-// its x-claude-code- ones. Never the key it was given.
+// User-Agent, x-app, the anthropic- ones, its SDK's X-Stainless- ones, its
+// x-claude-code- and x-claude-remote- ones, the app running it
+// (x-client-app) and the switch its own client turns on
+// (x-anthropic-additional-protection, client.ts:128). Never the key it was
+// given.
 func claudeCodeHeader(k string) bool {
 	k = strings.ToLower(k)
-	if k == "user-agent" || k == "x-app" {
+	switch k {
+	case "user-agent", "x-app", "x-client-app":
 		return true
 	}
-	for _, p := range []string{"anthropic-", "x-stainless-", "x-claude-code-"} {
+	for _, p := range []string{"anthropic-", "x-anthropic-", "x-stainless-", "x-claude-code-", "x-claude-remote-"} {
 		if strings.HasPrefix(k, p) {
 			return true
 		}
