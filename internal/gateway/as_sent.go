@@ -37,7 +37,7 @@ import (
 // A profile the provider cannot carry falls back to magpie's own head, never
 // to the client's: the fallback must not be the one thing the profile exists
 // to keep out.
-func asSentProfile(p provider.Provider, to provider.Protocol, in http.Header, h *asSentHead) string {
+func asSentProfile(p provider.Provider, to provider.Protocol, h *asSentHead) string {
 	// an account's provider already speaks its vendor's own wire and signs
 	// with a login the profile would discard (provider's plugins.go)
 	if p.Account != nil {
@@ -65,14 +65,15 @@ func asSentProfile(p provider.Provider, to provider.Protocol, in http.Header, h 
 
 // asSentWanted is whether the request goes down the byte pipe, which only
 // the client's own profile does.
-func asSentWanted(p provider.Provider, to provider.Protocol, in http.Header, h *asSentHead) bool {
-	return asSentProfile(p, to, in, h) == provider.AsSentClient
+func asSentWanted(p provider.Provider, to provider.Protocol, h *asSentHead) bool {
+	return asSentProfile(p, to, h) == provider.AsSentClient
 }
 
 // forwardAsSent sends one request down the byte pipe, with the client's own
 // head, body and hello, and returns the response parsed as net/http would
-// have parsed it.
-func (s *Server) forwardAsSent(ctx context.Context, p provider.Provider, to provider.Protocol, in http.Header, h *asSentHead) (*http.Response, error) {
+// have parsed it. body is the head's body, whole: the caller has already
+// checked that the tap has all of it.
+func (s *Server) forwardAsSent(ctx context.Context, p provider.Provider, to provider.Protocol, h *asSentHead, body []byte) (*http.Response, error) {
 	if h == nil || !h.whole() {
 		// nothing to replay: magpie's own request, as it built it
 		return nil, errors.New("as-sent: no request to replay")

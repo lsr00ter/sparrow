@@ -6807,8 +6807,13 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 	// the request goes on as its client wrote it, before any of the tries
 	// below: each of them re-fits the body, and a byte pipe that re-fits it
 	// is one the vendor reads as another client's (as_sent.go)
-	if h := asSentHeadFrom(ctx); asSentWanted(p, to, in, h) {
-		return s.forwardAsSent(ctx, p, to, in, h)
+	if h := asSentHeadFrom(ctx); asSentWanted(p, to, h) {
+		// the head is claimed at the top of the chain, so the body may still
+		// be arriving: a pipe that wrote half of one is worse than none, and
+		// this request goes as magpie built it
+		if raw, whole := asSentBodyOf(ctx, h); whole {
+			return s.forwardAsSent(ctx, p, to, h, raw)
+		}
 	}
 	res, err = s.forwardOnce(ctx, p, to, path, body, in)
 	if err != nil {

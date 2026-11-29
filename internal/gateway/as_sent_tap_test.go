@@ -29,7 +29,8 @@ func (c *asSentScriptedConn) Read(p []byte) (int, error) {
 // TestAsSentTapRecordsEachBody drives the recording the way a keep-alive
 // connection does: a head and its body arriving in one read, the next head
 // arriving with the tail of the last body, and each request claiming its own
-// head — and so its own body — while the next one is still arriving.
+// head as it arrives — before its body has — while the next one is still on
+// its way.
 func TestAsSentTapRecordsEachBody(t *testing.T) {
 	const (
 		head1 = "POST /v1/messages HTTP/1.1\r\nHost: api.anthropic.com\r\nContent-Length: 5\r\n\r\n"
@@ -43,34 +44,53 @@ func TestAsSentTapRecordsEachBody(t *testing.T) {
 	if one == nil {
 		t.Fatal("the first request claimed no head")
 	}
-	// the second request's body is still arriving, in two pieces
-	c.keep([]byte("sec"))
-	c.keep([]byte("ond" + head3))
+	if got, whole := c.bodyOf(one); !whole || string(got) != "first" {
+		t.Errorf("the first body reads as %q, whole %v", got, whole)
+	}
+	// the second head is claimed as it arrives, so its body is not there yet
 	two := c.claim("POST", "/v1/messages?beta=true")
 	if two == nil {
 		t.Fatal("the second request claimed no head")
+	}
+	if _, whole := c.bodyOf(two); whole {
+		t.Error("a body that has not arrived reads as whole")
+	}
+	c.keep([]byte("sec"))
+	if _, whole := c.bodyOf(two); whole {
+		t.Error("half a body reads as whole")
+	}
+	c.keep([]byte("ond" + head3))
+	if got, whole := c.bodyOf(two); !whole || string(got) != "second" {
+		t.Errorf("the second body reads as %q, whole %v", got, whole)
 	}
 	three := c.claim("GET", "/v1/models")
 	if three == nil {
 		t.Fatal("the third request claimed no head")
 	}
-	if got := string(one.body); got != "first" {
-		t.Errorf("the first body was recorded as %q", got)
-	}
-	if got := string(two.body); got != "second" {
-		t.Errorf("the second body was recorded as %q", got)
-	}
-	if !one.whole() || !two.whole() {
-		t.Errorf("a body that arrived whole is not whole: %v %v", one.whole(), two.whole())
-	}
-	if got := string(three.body); got != "" || three.length != -1 || three.whole() {
-		t.Errorf("a request without a body has one: %q %d", got, three.length)
+	// a request that announced no length has no body, and is whole without one
+	if got, whole := c.bodyOf(three); !whole || len(got) != 0 {
+		t.Errorf("a request without a body reads as %q, whole %v", got, whole)
 	}
 	if c.claim("POST", "/v1/messages") != nil {
 		t.Error("a head was claimed for a request that sent none")
 	}
 	if c.stop {
 		t.Error("the recording stopped on a connection it could follow")
+	}
+}
+
+// TestAsSentTapKeepsAnEmptyBody: a request that says it has no body is whole
+// the moment its head is, and is not confused with one whose body has yet to
+// arrive.
+func TestAsSentTapKeepsAnEmptyBody(t *testing.T) {
+	c := &asSentConn{Conn: &asSentScriptedConn{}}
+	c.keep([]byte("POST /v1/messages HTTP/1.1\r\nHost: api.anthropic.com\r\nContent-Length: 0\r\n\r\n"))
+	h := c.claim("POST", "/v1/messages")
+	if h == nil {
+		t.Fatal("the request claimed no head")
+	}
+	if got, whole := c.bodyOf(h); !whole || len(got) != 0 {
+		t.Errorf("an empty body reads as %q, whole %v", got, whole)
 	}
 }
 

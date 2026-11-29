@@ -3,7 +3,6 @@ package gateway
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"net"
 	"net/http"
 	"strconv"
@@ -40,9 +39,17 @@ type asSentHead struct {
 	over    bool  // body past asSentBodyMax: not kept
 }
 
-// whole is whether the whole body arrived and was kept.
+// whole is whether the whole body arrived and was kept. A request that
+// announced no length has no body at all (RFC 9112 §6.3), and is whole as soon
+// as its head is.
 func (h *asSentHead) whole() bool {
-	return h.length >= 0 && !h.over && h.seen >= h.length
+	if h.over {
+		return false
+	}
+	if h.length < 0 {
+		return true
+	}
+	return h.seen >= h.length
 }
 
 // take adds body bytes, dropping the body rather than growing past the cap.
@@ -130,17 +137,24 @@ func (c *asSentConn) parse() {
 			}
 			c.buf = c.buf[end+4:]
 			c.pending = h
+			// The head is queued as it arrives, not once its body has. The
+			// handler claims its head before net/http has read a byte of the
+			// body, so a head queued after its body is the previous request's
+			// by the time it is claimed -- and every turn to one vendor has
+			// the same method and target, so the claim cannot tell. The body
+			// keeps filling the same struct while it sits in the queue;
+			// bodyOf says when it is whole.
+			c.queue = append(c.queue, h)
 			continue
 		}
 		h := c.pending
 		if h.length < 0 {
-			c.queue = append(c.queue, h)
+			// nothing more is coming for this head
 			c.pending = nil
 			continue
 		}
 		need := h.length - h.seen
 		if need <= 0 {
-			c.queue = append(c.queue, h)
 			c.pending = nil
 			continue
 		}
@@ -153,7 +167,6 @@ func (c *asSentConn) parse() {
 		h.seen += need
 		h.take(c.buf[:need])
 		c.buf = c.buf[need:]
-		c.queue = append(c.queue, h)
 		c.pending = nil
 	}
 }
@@ -175,6 +188,20 @@ func (c *asSentConn) claim(method, target string) *asSentHead {
 	}
 	c.queue = c.queue[1:]
 	return h
+}
+
+// bodyOf is the body of a head the handler has claimed, once the whole of it
+// has arrived. A head is claimed as it arrives, so it is still filling when the
+// handler asks: the caller falls back to magpie's own request rather than write
+// half a body. The lock is the tap's, because net/http reads ahead on another
+// goroutine while the handler runs, and that read is what appends.
+func (c *asSentConn) bodyOf(h *asSentHead) ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if h == nil || !h.whole() {
+		return nil, false
+	}
+	return h.body, true
 }
 
 // parseAsSentHead reads one request line and header block, as the client
@@ -262,4 +289,13 @@ func asSentHeadFrom(ctx context.Context) *asSentHead {
 	return h
 }
 
-var _ = hex.EncodeToString
+// asSentBodyOf is the body of the head this request claimed, once the whole of
+// it has arrived. It is not whole while the request is still being read, and
+// the caller then sends magpie's own request rather than half of the client's.
+func asSentBodyOf(ctx context.Context, h *asSentHead) ([]byte, bool) {
+	tap, _ := ctx.Value(asSentConnKey{}).(*asSentConn)
+	if tap == nil || h == nil {
+		return nil, false
+	}
+	return tap.bodyOf(h)
+}
