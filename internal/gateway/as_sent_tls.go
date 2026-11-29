@@ -42,5 +42,23 @@ func helloSpecFrom(bin []byte) (*utls.ClientHelloSpec, error) {
 	if err != nil {
 		return nil, fmt.Errorf("as-sent: hello capture: %w", err)
 	}
-	return spec, nil
+	return withSNI(spec), nil
+}
+
+// withSNI is spec with a server_name extension in front when it has none.
+//
+// Both captures were taken against an IP literal, so neither carries SNI, and
+// utls does not add one to a custom spec: ApplyPreset fills the name into an
+// SNIExtension that is already there and leaves a spec without one without
+// one. A hello sent to a name with no SNI gets the vendor's default
+// certificate, which is not the one the handshake verifies against. In front
+// is where every client utls knows puts it.
+func withSNI(spec *utls.ClientHelloSpec) *utls.ClientHelloSpec {
+	for _, ext := range spec.Extensions {
+		if _, ok := ext.(*utls.SNIExtension); ok {
+			return spec
+		}
+	}
+	spec.Extensions = append([]utls.TLSExtension{&utls.SNIExtension{}}, spec.Extensions...)
+	return spec
 }
