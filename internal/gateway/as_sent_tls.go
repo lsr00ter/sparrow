@@ -1,9 +1,7 @@
 package gateway
 
 import (
-	"crypto/tls"
 	_ "embed"
-	"encoding/binary"
 	"fmt"
 
 	utls "github.com/refraction-networking/utls"
@@ -46,6 +44,3 @@ func helloSpecFrom(bin []byte) (*utls.ClientHelloSpec, error) {
 	}
 	return spec, nil
 }
-
-var _ = tls.VersionTLS13
-var _ = binary.BigEndian
