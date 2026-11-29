@@ -5,17 +5,21 @@ import (
 	"net/http"
 )
 
-type listSignKey struct{}
+// listSignerKey is the context key for the signer of a model list's requests.
+type listSignerKey struct{}
 
 // WithListSigner is ctx with sign called on each request for a model list
-// made under it, last, once its headers are set: a list asked with a
-// signature in place of a key (Amazon Bedrock with an AWS access key,
-// #7687). An error from sign is the list's.
+// before it is sent, for a vendor whose list is signed rather than keyed
+// (provider's signAWS).
 func WithListSigner(ctx context.Context, sign func(*http.Request) error) context.Context {
-	return context.WithValue(ctx, listSignKey{}, sign)
+	if sign == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, listSignerKey{}, sign)
 }
 
+// listSignerOf is the signer ctx was made with, or nil.
 func listSignerOf(ctx context.Context) func(*http.Request) error {
-	sign, _ := ctx.Value(listSignKey{}).(func(*http.Request) error)
+	sign, _ := ctx.Value(listSignerKey{}).(func(*http.Request) error)
 	return sign
 }
