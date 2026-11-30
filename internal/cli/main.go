@@ -17,17 +17,11 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/backup"
-	"github.com/yetone/magpie/internal/browsermcp"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/ccswitchlink"
-	"github.com/yetone/magpie/internal/claudebridge"
 	"github.com/yetone/magpie/internal/claudecode"
-	"github.com/yetone/magpie/internal/claudetui"
-	"github.com/yetone/magpie/internal/codexrelay"
 	"github.com/yetone/magpie/internal/davsync"
-	"github.com/yetone/magpie/internal/fasttools"
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/imagemcp"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/notices"
@@ -403,38 +397,6 @@ func run(args []string) error {
 	// Claude /usage for each Claude Code session's image MCP (#3318)
 	if len(args) > 0 {
 		switch args[0] {
-		case "mcp":
-			if len(args) > 1 && args[1] == "browser" {
-				return browsermcp.Run(args[2:])
-			}
-			if len(args) > 1 && args[1] == "search" {
-				return browsermcp.RunSearch(args[2:])
-			}
-			if len(args) > 1 && args[1] == "vision" {
-				return browsermcp.RunVision(args[2:])
-			}
-			if len(args) > 1 && args[1] == "memory" {
-				return browsermcp.RunMemory(args[2:])
-			}
-			if len(args) > 1 && args[1] == "sessions" {
-				return browsermcp.RunSessions(args[2:])
-			}
-			if len(args) > 1 && args[1] == "artifacts" {
-				return browsermcp.RunArtifacts(args[2:])
-			}
-			return imagemcp.Run(args[1:])
-		case "fast-tools": // what Antigravity's fast-tools plugin starts: its MCP server and SessionStart hook
-			return fasttools.Run(args[1:])
-		case "claude-mcp-helper": // internal: stdio MCP subprocess spawned by Claude Code
-			return claudebridge.RunMCP(args[1:])
-		case claudetui.Command: // internal: Claude Code's interactive mode for the bridge
-			// it ends its Claude Code and removes its files on SIGINT,
-			// SIGTERM and SIGHUP itself: magpie dying of the signal first
-			// left them behind
-			leaveSignals()
-			return claudetui.Run(args[1:])
-		case codexrelay.Command: // internal: what a quitting magpie leaves for Codex's open threads
-			return codexrelay.Main(args[1:], gateway.CodexRelay())
 		case "data": // where magpie's files are, and moving them: before anything is made in them
 			return dataCmd(args[1:])
 		}
