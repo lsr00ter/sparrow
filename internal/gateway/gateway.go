@@ -7126,6 +7126,12 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		noteWireTier(ctx, to, body)
 		noteWireLevel(ctx, p, to, body)
 	}
+	whole := false
+	if p.AsksWhole() && !countsTokens(path) {
+		// a provider asked for its replies whole (stream_off.go), before
+		// Vertex's path says whether Claude streams
+		path, body, whole = askedWhole(to, path, body)
+	}
 	if to == provider.Anthropic && p.IsVertex() {
 		// Claude at the project, as Anthropic's Vertex SDK asks it: the
 		// model and whether it streams in the path, anthropic_version in
@@ -7162,6 +7168,9 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	defer provider.LetGo(req)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	if whole {
+		req.Header.Set("Accept", "application/json")
+	}
 	// the agent's own where the provider passes it on, else magpie's
 	// (#1851); a signed-in account's signing, a client the vendor serves
 	// (OpenCode's, Cline's, Kilo's) and the user's own header put theirs
@@ -7412,6 +7421,10 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	// and a Copilot account's sealed reasoning, kept by its tool calls
 	heardCopilotOpaque(p, to, body, res)
 	noteSignIn(ctx, p.Account, req, res)
+	if whole {
+		// the stream it was asked as, built from the whole reply
+		res = streamedWhole(to, res)
+	}
 	return res, nil
 }
 
