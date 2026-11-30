@@ -46,24 +46,8 @@ func helpFor(args []string) string {
 			return ruleUsage
 		}
 		return groupUsage
-	case "library", "lib":
-		if len(args) > 1 && (args[1] == "project" || args[1] == "projects") {
-			return "  " + libraryProjectUsage
-		}
-		if len(args) > 1 && (args[1] == "plugin" || args[1] == "plugins") {
-			return "  " + libraryPluginUsage
-		}
-		return "  " + libraryUsage
-	case "plugin", "plugins":
-		return pluginUsage
-	case "agent", "agents":
-		if cmd == "agent" || len(args) > 1 && args[1] == "config" {
-			return agentConfigUsage
-		}
 	case "quota", "quotas":
 		return quotaUsage
-	case "statusline":
-		return statuslineUsage
 	case "status":
 		return statusUsage
 	case "mtls":
@@ -80,38 +64,16 @@ func helpFor(args []string) string {
 		return goroutinesUsage
 	case "log", "logs":
 		return logUsage
-	case "sessions":
-		if len(args) > 1 && args[1] == "search" {
-			return sessionsSearchUsage
-		}
-		if len(args) > 1 && args[1] == "show" {
-			return sessionsShowUsage
-		}
-		return sessionsUsage
 	case "search":
 		return searchUsage
-	case "artifacts", "artifact":
-		return artifactsUsage
-	case "tool", "tools":
-		return toolUsage
 	case "visible":
 		return visibleUsage
-	case "webdav", "dav":
-		return webdavUsage
-	case "s3":
-		return s3Usage
-	case "github":
-		return githubUsage
-	case "claude-code":
-		return claudeCodeUsage
 	case "settings":
 		return settingsUsage
 	case "list":
 		cmd = "ls"
 	case "account":
 		cmd = "accounts"
-	case "app", "gui":
-		cmd = ""
 	}
 	if cmd != "" && !strings.HasPrefix(cmd, "-") {
 		if lines := usageLines(cmd); lines != "" {

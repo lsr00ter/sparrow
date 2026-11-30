@@ -106,7 +106,7 @@ func TestBuiltinBrokenFile(t *testing.T) {
 			t.Fatalf("not told broken: %+v", b)
 		}
 	}
-	if rec := postBuiltin(h, `{"id":"library","on":false}`); rec.Code != http.StatusBadRequest {
+	if rec := postBuiltin(h, `{"id":"usage","on":false}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("switched over a broken file: %d", rec.Code)
 	}
 	if b, _ := os.ReadFile(pluginrt.Path()); string(b) != "plugins: [\n" {
@@ -132,11 +132,15 @@ func TestBootSaysBuiltinsOff(t *testing.T) {
 	if err := pluginrt.SetPreset(pluginrt.PresetEssentials); err != nil {
 		t.Fatal(err)
 	}
-	if err := pluginrt.Set("library", true); err != nil {
+	// gateway and usage are both essential, so the pick leaves nothing off
+	if b := boot(); !strings.Contains(b, `"featuresOff":[]`) {
+		t.Fatalf("Essentials picked: %s", b)
+	}
+	if err := pluginrt.Set("usage", false); err != nil {
 		t.Fatal(err)
 	}
-	if b := boot(); !strings.Contains(b, `"featuresOff":["groups","otel","sessions","warmups"]`) {
-		t.Fatalf("Essentials picked: %s", b)
+	if b := boot(); !strings.Contains(b, `"featuresOff":["usage"]`) {
+		t.Fatalf("usage switched off: %s", b)
 	}
 }
 
