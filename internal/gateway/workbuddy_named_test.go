@@ -17,7 +17,8 @@ import (
 // a custom model "name:id" (elis_pina on X). WorkBuddy asks for the model
 // by that name, which reaches the model it names, before a model another
 // provider serves under the same bare id. Any
-// other agent's request for that name is not taken to it.
+// other agent's request for that name is not taken to it: two providers
+// serve it, so it is refused, naming both.
 func TestWorkBuddyAsksByName(t *testing.T) {
 	fresh(t)
 	var mu sync.Mutex
@@ -88,11 +89,20 @@ func TestWorkBuddyAsksByName(t *testing.T) {
 		t.Fatalf("asked for %q, upstreams saw %v", name, got)
 	}
 	mu.Unlock()
-	// another agent's key: the name is no id of its list's
-	send(TokenFor("opencode"))
+	// another agent's key: the name is no id of its list's, and two
+	// providers serve it, so it is refused rather than taken to one
+	rec = send(TokenFor("opencode"))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("another agent's status %d: %s", rec.Code, rec.Body)
+	}
+	for _, id := range []string{"first/" + name, "second/" + name} {
+		if !strings.Contains(rec.Body.String(), id) {
+			t.Fatalf("another agent's refusal doesn't name %q: %s", id, rec.Body)
+		}
+	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got["second"]) != 1 || len(got["first"]) != 1 {
+	if len(got["second"]) != 1 || len(got["first"]) != 0 {
 		t.Fatalf("another agent's request was taken by WorkBuddy's names: %v", got)
 	}
 }
