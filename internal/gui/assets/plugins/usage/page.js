@@ -6164,3 +6164,18 @@ function curveHover(box, g, W, H) {
     tip.style.top = r.top - bx.top + "px";
   });
 }
+
+// what a request's purpose was, named (#714): purposes.js holds the kinds
+// (was routing/client.js, whose page this build no longer has)
+const knownKind = (k) => Object.hasOwn(REQUEST_KINDS, k) ? REQUEST_KINDS[k] : null;
+const kindName = (k) => knownKind(k) ? t(knownKind(k).name) : k;
+window.kindName = kindName;
+// the purpose filter's choices: the ids seen, then the selected one if gone
+function purposeOptions(ids, selected) {
+  return [...new Set([...ids, ...(selected ? [selected] : [])])].sort().map((id) => {
+    const kind = id.slice(5);
+    return { v: id, name: id === "unmarked" ? t("Unmarked") : kindName(kind), note: id === "unmarked"
+      ? t("No purpose was recorded; this may be a conversation turn or an older record.")
+      : knownKind(kind) ? "" : t("Unrecognized request purpose") };
+  });
+}

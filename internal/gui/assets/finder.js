@@ -292,9 +292,9 @@ function places() {
   const gs = pageOn("groups") && window.routingFind?.();
   for (const g of gs?.groups || []) {
     const of = (g.name + " " + g.id + " " + (g.note || "")).toLowerCase();
-    out.push({ page: "groups", key: "g:" + g.id, name: g.name, sub: g.note, own: of, open: (go) => { jumpFrom("groups"); return routingOpenGroup(g.id, "", go); } });
+    out.push({ page: "groups", key: "g:" + g.id, name: g.name, sub: g.note, own: of, open: (go) => { jumpFrom("groups"); return window.routingOpenGroup?.(g.id, "", go); } });
     for (const [f, name, words] of gs.fields) {
-      out.push({ page: "groups", key: "g:" + g.id + ":" + f, name, sub: g.name, own: words, of, open: (go) => { jumpFrom("groups"); return routingOpenGroup(g.id, f, go); } });
+      out.push({ page: "groups", key: "g:" + g.id + ":" + f, name, sub: g.name, own: words, of, open: (go) => { jumpFrom("groups"); return window.routingOpenGroup?.(g.id, f, go); } });
     }
   }
   return out;

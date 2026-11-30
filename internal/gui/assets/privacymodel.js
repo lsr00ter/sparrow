@@ -8,6 +8,16 @@
 import "./pmfolder.js";
 let pmState = null, pmTimer = 0;
 window.pmStop = () => clearTimeout(pmTimer);
+// a model to pick: PM_MODELS names it, and when its plugin is off or its
+// files are gone the row says so
+function pmModelOption(x) {
+  const [name, about] = PM_MODELS[x.model] || [x.model];
+  let note = "";
+  if (x.managedWeights === false) note = x.installed ? "" : t("Not available: its plugin is off, or its files are gone");
+  else if (!x.supported && !x.installed) note = t("Not available on this system yet");
+  else note = t(about || "") + " · " + fmtBytes(x.size) + (x.installed ? " · " + t("downloaded") : "");
+  return { v: x.model, name: x.name || name, literalName: true, note };
+}
 window.pmFill = function (r, name) {
   const sr = el("div", "row pref");
   sr.id = "pmScoreRow";
