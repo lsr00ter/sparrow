@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"slices"
 	"strings"
 )
 
@@ -26,9 +25,10 @@ import (
 //   - an agent with no subscription of its own in magpie, or one that
 //     doesn't serve the model.
 //
-// With found groups off, a bare id several providers serve, none of them
-// the asking agent's own subscription, is refused for an agent that has
-// one in magpie (OffSpread): off, magpie picks no vendor for it.
+// A bare id several providers serve is refused by the gateway, found
+// groups on or off, unless one of them is the asking agent's own
+// subscription (ExactServers, FoundServers): magpie picks no vendor for a
+// name that fits more than one.
 
 // ownAgent is whether a provider is agent's own subscription: one of
 // the agent's sign-ins that magpie serves. Plugins sign in as "plugin",
@@ -111,52 +111,4 @@ func ownEntry(entries []Entry, agent, id string) *Entry {
 		}
 	}
 	return alike
-}
-
-// OffSpread is the providers' ids ("provider/model") serving a bare model
-// id that a request of agent's goes to none of, while found groups are
-// off: several providers serve it, none of them the agent's own
-// subscription, and the agent has one in magpie. Off, magpie picks none of
-// them for the agent (freefcw on X); the request names one. nil when found
-// groups are on, the id isn't bare or names a group of the user's, one
-// provider serves it, or the agent has no subscription of its own here.
-func OffSpread(agent, id string) []string {
-	if agent == "" || agent == "plugin" || AutoGroupsOn() {
-		return nil
-	}
-	if _, bare := bareModelID(id); !bare {
-		return nil
-	}
-	if !slices.ContainsFunc(sharedAll(), func(p Provider) bool { return ownAgent(p, agent) }) {
-		return nil
-	}
-	entries := providerEntries()
-	return offSpreadIn(entries, groupsIn(entries), heldSettings().ModelSameAs, agent, id)
-}
-
-func offSpreadIn(entries []Entry, all []Group, same map[string]string, agent, id string) []string {
-	id, _ = bareModelID(id)
-	if _, found := groupForIn(all, id); found {
-		return nil
-	}
-	if ownEntry(entries, agent, id) != nil {
-		return nil
-	}
-	k := sameModel(id)
-	var out []string
-	var seen []string
-	for _, e := range entries {
-		if e.Group != "" || mergeKeyIn(e.Provider.Catalogs(), e.Provider.ID, e.Model, same) != k && e.Model != id {
-			continue
-		}
-		if slices.Contains(seen, e.Provider.ID) {
-			continue
-		}
-		seen = append(seen, e.Provider.ID)
-		out = append(out, e.ID)
-	}
-	if len(out) < 2 {
-		return nil
-	}
-	return out
 }

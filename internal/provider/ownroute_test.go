@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"slices"
 	"testing"
 )
 
@@ -54,26 +53,5 @@ func TestOwnRoute(t *testing.T) {
 	dotted := []Entry{{ID: "codex/gpt-6.1-sol", Model: "gpt-6.1-sol", Provider: &Provider{ID: "codex", Account: &Account{Agent: "codex"}}}}
 	if to, _, ok := ownRouteIn(dotted, nil, "codex", "gpt-6-1-sol"); !ok || to != "codex/gpt-6.1-sol" {
 		t.Errorf("by its vendor's spelling: %q %v", to, ok)
-	}
-}
-
-// With found groups off, a bare name several providers serve, none of
-// them the agent's own, names them all; one the agent's own serves, one
-// provider serves, or a group of the user's has, names none.
-func TestOffSpread(t *testing.T) {
-	entries := ownEntries()
-	if got := offSpreadIn(entries, nil, nil, "codex", "glm-6"); !slices.Equal(got, []string{"relay/glm-6", "devin-plugin/glm-6"}) {
-		t.Errorf("glm-6: %v", got)
-	}
-	if got := offSpreadIn(entries, nil, nil, "codex", "gpt-6-astra"); got != nil {
-		t.Errorf("its own serves it: %v", got)
-	}
-	one := entries[:2]
-	if got := offSpreadIn(one, nil, nil, "codex", "glm-6"); got != nil {
-		t.Errorf("one provider: %v", got)
-	}
-	mine := []Group{{ID: "glm-6", Name: "Mine", Members: []string{"relay/glm-6"}}}
-	if got := offSpreadIn(entries, mine, nil, "codex", "glm-6"); got != nil {
-		t.Errorf("the user's group: %v", got)
 	}
 }
