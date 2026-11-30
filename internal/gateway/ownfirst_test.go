@@ -77,31 +77,28 @@ func TestBareNameGoesToTheAgentsOwnSubscription(t *testing.T) {
 	}
 }
 
-// Off means off: a bare name two other vendors serve, none of them Codex's
-// own subscription, is refused for Codex with what to ask for instead,
-// rather than sent to the first of them. Named by its provider, it goes.
-func TestBareNameOnSeveralVendorsRefusedWhileGroupsOff(t *testing.T) {
+// A bare name several vendors serve, none of them Codex's own
+// subscription, is refused for Codex with what to ask for instead, rather
+// than sent to the first of them, found groups on or off: magpie routes by
+// the model the client names, and the bare id names more than one. Named
+// by its provider, it goes.
+func TestBareNameOnSeveralVendorsRefused(t *testing.T) {
 	_, relayHits := ownFirstHome(t)
 	s := New()
-	if err := provider.SetAutoGroups(false); err != nil {
-		t.Fatal(err)
-	}
-	rec := postCodex(s, "glm-6")
-	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "relay/glm-6") || !strings.Contains(rec.Body.String(), "magpie group auto on") {
-		t.Fatalf("%d %s", rec.Code, rec.Body)
-	}
-	if n := relayHits(); n != 0 {
-		t.Fatalf("sent anyway, %d times", n)
+	for _, on := range []bool{false, true} {
+		if err := provider.SetAutoGroups(on); err != nil {
+			t.Fatal(err)
+		}
+		rec := postCodex(s, "glm-6")
+		if rec.Code != 400 || !strings.Contains(rec.Body.String(), "relay/glm-6") || !strings.Contains(rec.Body.String(), "relay2/glm-6") {
+			t.Fatalf("groups on %v: %d %s", on, rec.Code, rec.Body)
+		}
+		if n := relayHits(); n != 0 {
+			t.Fatalf("groups on %v: sent anyway, %d times", on, n)
+		}
 	}
 	if rec := postCodex(s, "relay2/glm-6"); rec.Code != 200 || relayHits() != 1 {
 		t.Fatalf("named: %d %s", rec.Code, rec.Body)
-	}
-	// on, the found group has it
-	if err := provider.SetAutoGroups(true); err != nil {
-		t.Fatal(err)
-	}
-	if rec := postCodex(s, "glm-6"); rec.Code != 200 || relayHits() != 1 {
-		t.Fatalf("on: %d %s", rec.Code, rec.Body)
 	}
 }
 

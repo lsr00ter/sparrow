@@ -115,13 +115,13 @@ func TestBareModelIDsReporterCase(t *testing.T) {
 	}
 }
 
-// Two providers serving one bare id list it once, and a request for it
-// goes where magpie sends a bare id: the group it found for it, first
-// member first, or with found groups off the first provider in the
-// Providers order; the listed row is where that is. A gateway key is
-// listed a bare id only where its request would be served, another magpie
-// none (its provider would list each model twice), and an id that names a
-// provider of the user's ("vendor/m9") isn't listed bare.
+// Two providers serving one bare id list it not at all: a request for it
+// goes to neither of them (the gateway refuses it, naming each
+// provider/model), so the list offers only what a request can reach. An
+// id one provider serves is listed bare, a vendor's own id with a slash
+// ("vendor/m9") stays as it is, another magpie is listed no bare ids (its
+// provider would list each model twice), and a key held to b/* is listed
+// only the bare ids its requests would reach.
 func TestBareModelIDsShared(t *testing.T) {
 	fresh(t)
 	fakes := map[string]*fake{}
@@ -166,35 +166,39 @@ func TestBareModelIDsShared(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	chat := func(model string) string {
+	chat := func(model string) (code int, by, body string) {
 		rec := httptest.NewRecorder()
 		New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions",
 			strings.NewReader(`{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)))
-		if rec.Code != 200 {
-			t.Fatalf("%s: %d %s", model, rec.Code, rec.Body.String())
-		}
-		return rec.Header().Get("X-Magpie-Provider")
+		return rec.Code, rec.Header().Get("X-Magpie-Provider"), rec.Body.String()
 	}
 
 	for _, found := range []bool{true, false} {
 		if err := provider.SetAutoGroups(found); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := bare(get("", false)), []string{"glm-5.3", "m1", "only-a", "only-b"}; !slices.Equal(got, want) {
+		if got, want := bare(get("", false)), []string{"m1", "only-a", "only-b"}; !slices.Equal(got, want) {
 			t.Fatalf("found groups %v: bare ids %v, want %v", found, got, want)
 		}
-		if by := chat("glm-5.3"); by != "a" {
-			t.Fatalf("found groups %v: glm-5.3 answered by %q, want a, first in the Providers order", found, by)
+		// a bare id two providers serve reaches neither, found groups on
+		// or off, and the error names both
+		if code, _, body := chat("glm-5.3"); code != 400 || !strings.Contains(body, "a/glm-5.3") || !strings.Contains(body, "b/glm-5.3") {
+			t.Fatalf("found groups %v: glm-5.3: %d %s", found, code, body)
 		}
-		if by := chat("only-b"); by != "b" {
-			t.Fatalf("only-b answered by %q", by)
+		if fakes["a"].calls != 0 || fakes["b"].calls != 0 {
+			t.Fatalf("a provider was asked anyway: %d %d", fakes["a"].calls, fakes["b"].calls)
 		}
+		if code, by, body := chat("only-b"); code != 200 || by != "b" {
+			t.Fatalf("only-b: %d %q %s", code, by, body)
+		}
+		fakes["a"].calls, fakes["b"].calls = 0, 0
 	}
 
 	if got := bare(get("", true)); len(got) != 0 {
 		t.Fatalf("another magpie was listed bare ids %v", got)
 	}
-	// held to b/*: glm-5.3 bare reaches a first, which the key may not use
+	// held to b/*: glm-5.3 bare is refused for everyone, and b/glm-5.3
+	// is the key's to ask for
 	if got, want := bare(get(secrets[0], false)), []string{"only-b"}; !slices.Equal(got, want) {
 		t.Fatalf("held key's bare ids %v, want %v", got, want)
 	}
@@ -205,11 +209,12 @@ func TestBareModelIDsShared(t *testing.T) {
 // a gateway has no Agents page to pick its models on. With Model ids
 // without the provider on Only, the list gives each model its bare id in
 // place of the provider/model rows it stands for, where the first of them
-// was; a row the bare id doesn't reach (b/vendor/m9, whose bare id names
-// the provider vendor) keeps its id, the routing group magpie found for
-// glm-5.3 (auto/glm-5.3) is listed by glm-5.3 alone, a key held to b/* keeps b/glm-5.3
-// (its bare id would reach a), another magpie is listed as before, and a
-// request by a provider/model id is still served by that provider.
+// was; a model two providers serve keeps its provider/model rows, since
+// its bare id is refused (glm-5.3 under a and b), as does a row the bare
+// id doesn't reach (b/vendor/m9, whose bare id names the provider vendor),
+// a key held to b/* keeps b/glm-5.3 (its rows are the ones it may use),
+// another magpie is listed as before, and a request by a provider/model id
+// is still served by that provider.
 func TestBareModelIDsOnly(t *testing.T) {
 	fresh(t)
 	for _, p := range []provider.Provider{
@@ -239,14 +244,11 @@ func TestBareModelIDsOnly(t *testing.T) {
 		}
 		return listedIDs(t, r)
 	}
-	chat := func(model string) string {
+	chat := func(model string) (code int, by, body string) {
 		rec := httptest.NewRecorder()
 		New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions",
 			strings.NewReader(`{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)))
-		if rec.Code != 200 {
-			t.Fatalf("%s: %d %s", model, rec.Code, rec.Body.String())
-		}
-		return rec.Header().Get("X-Magpie-Provider")
+		return rec.Code, rec.Header().Get("X-Magpie-Provider"), rec.Body.String()
 	}
 	// the provider's rows of each model, in the list's order
 	provided := func(ids []string) []string {
@@ -271,14 +273,18 @@ func TestBareModelIDsOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := get("", false)
-		if p := provided(got); !slices.Equal(p, []string{"b/vendor/m9"}) {
+		wantProvided := []string{"a/glm-5.3", "b/glm-5.3", "b/vendor/m9"}
+		if found {
+			wantProvided = []string{"auto/glm-5.3", "a/glm-5.3", "b/glm-5.3", "b/vendor/m9"}
+		}
+		if p := provided(got); !slices.Equal(p, wantProvided) {
 			t.Fatalf("found groups %v: Only listed the provider's rows %v in %v", found, p, got)
 		}
 		// each bare id once, where its first provider/model row was
 		var want []string
 		seen := map[string]bool{}
 		for _, id := range before {
-			if bare, ok := map[string]string{"auto/glm-5.3": "glm-5.3", "a/glm-5.3": "glm-5.3", "b/glm-5.3": "glm-5.3", "a/only-a": "only-a", "b/only-b": "only-b", "vendor/m1": "m1"}[id]; ok {
+			if bare, ok := map[string]string{"a/only-a": "only-a", "b/only-b": "only-b", "vendor/m1": "m1"}[id]; ok {
 				if !seen[bare] {
 					seen[bare] = true
 					want = append(want, bare)
@@ -290,11 +296,11 @@ func TestBareModelIDsOnly(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Fatalf("found groups %v: Only listed %v, want %v (from %v)", found, got, want, before)
 		}
-		if by := chat("glm-5.3"); by != "a" {
-			t.Fatalf("glm-5.3 answered by %q", by)
+		if code, _, body := chat("glm-5.3"); code != 400 || !strings.Contains(body, "a/glm-5.3") || !strings.Contains(body, "b/glm-5.3") {
+			t.Fatalf("glm-5.3: %d %s", code, body)
 		}
-		if by := chat("b/glm-5.3"); by != "b" {
-			t.Fatalf("b/glm-5.3, no longer listed, answered by %q", by)
+		if code, by, body := chat("b/glm-5.3"); code != 200 || by != "b" {
+			t.Fatalf("b/glm-5.3, no longer listed, answered by %q: %d %s", by, code, body)
 		}
 	}
 	// Claude Code's discovery, which leaves out a bare row it wouldn't keep

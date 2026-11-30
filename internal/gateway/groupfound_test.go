@@ -10,7 +10,9 @@ import (
 // An agent left on a group magpie found, or a session begun on one, keeps
 // working once the user turns found groups off (蓝猫 on Discord): its
 // request goes to the model from the first provider that serves it, as a
-// model of one provider — not refused as a model magpie doesn't know.
+// model of one provider — not refused as a model magpie doesn't know. The
+// model's bare id is another matter: two providers serve it, so it is
+// refused, naming both.
 func TestFoundGroupOff(t *testing.T) {
 	fresh(t)
 	a, b := &keyed{}, &keyed{}
@@ -36,10 +38,13 @@ func TestFoundGroupOff(t *testing.T) {
 	if r := s.trace.routes[len(s.trace.routes)-1]; r.Group != nil {
 		t.Fatalf("off, routed as a group: %+v", r.Group)
 	}
-	// a bare model id is the first provider's too
-	a.tried = nil
-	if code, body := postAs(t, s, "", `{"model":"m","messages":[{"role":"user","content":"hi"}]}`); code != 200 || len(a.tried) == 0 {
+	// a bare model id names both providers: refused, naming each
+	a.tried, b.tried = nil, nil
+	if code, body := postAs(t, s, "", `{"model":"m","messages":[{"role":"user","content":"hi"}]}`); code != 400 || !strings.Contains(body, "a/m") || !strings.Contains(body, "b/m") {
 		t.Fatalf("bare m: %d %s", code, body)
+	}
+	if len(a.tried) != 0 || len(b.tried) != 0 {
+		t.Fatalf("bare m was sent anyway: a %v, b %v", a.tried, b.tried)
 	}
 }
 

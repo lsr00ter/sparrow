@@ -6,14 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/pluginrt"
-	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 	_ "github.com/yetone/magpie/plugins/all"
 )
 
@@ -33,8 +30,7 @@ func postBuiltin(h http.Handler, body string) *httptest.ResponseRecorder {
 }
 
 // A switch is kept in plugins.yml as the user's own choice and the
-// runtime follows it; one in use is refused off and stays on; an unknown
-// one is refused.
+// runtime follows it; an unknown one is refused.
 func TestBuiltinSwitch(t *testing.T) {
 	h := builtinHome(t)
 	if _, err := pluginrt.Settle(); err != nil {
@@ -49,45 +45,30 @@ func TestBuiltinSwitch(t *testing.T) {
 	if err := pluginrt.SetPreset(pluginrt.PresetEssentials); err != nil {
 		t.Fatal(err)
 	}
-	if rec := postBuiltin(h, `{"id":"library","on":true}`); rec.Code != http.StatusOK {
-		t.Fatalf("library on: %d %s", rec.Code, rec.Body)
+	// usage has nothing in use in a new home, so the switch takes it off
+	if rec := postBuiltin(h, `{"id":"usage","on":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("usage off: %d %s", rec.Code, rec.Body)
 	} else {
 		var out []builtinJSON
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)
 		}
-		if len(out) != 14 {
+		if len(out) != 3 {
 			t.Fatalf("the built-ins: %+v", out)
 		}
 		for _, b := range out {
-			// the Gateway, Routing and Usage pages, the routing strategies,
-			// the gateway middleware, privacy masking, web search, key
-			// limits and plugin tools are essential: on in every preset
-			if b.On != (b.ID == "budget" || b.ID == "library" || b.ID == "gateway" || b.ID == "middleware" || b.ID == "redact" || b.ID == "rotation" || b.ID == "routing" || b.ID == "search" || b.ID == "tools" || b.ID == "usage") || b.On != (b.State == pluginrt.Active) {
-				t.Fatalf("after library on: %+v", out)
+			// what is left: the Gateway, Routing and Usage pages, every
+			// one essential until the user turns it off
+			if b.On != (b.ID != "usage") || b.On != (b.State == pluginrt.Active) {
+				t.Fatalf("after usage off: %+v", out)
 			}
 		}
 	}
-	if !pluginrt.Running().Active("library") || pluginrt.Running().Active("sessions") {
+	if pluginrt.Running().Active("usage") || !pluginrt.Running().Active("gateway") {
 		t.Fatalf("the runtime: %+v", pluginrt.Running().Statuses())
 	}
 	if rec := postBuiltin(h, `{"id":"nope","on":true}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("an unknown plugin: %d", rec.Code)
-	}
-	// Observability in use: sending to a collector
-	s := settings.Load()
-	s.OTel.Enabled = true
-	s.OTel.Endpoint = "http://127.0.0.1:4318"
-	if err := settings.Save(s); err != nil {
-		t.Fatal(err)
-	}
-	if rec := postBuiltin(h, `{"id":"otel","on":false}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "in use") {
-		t.Fatalf("otel off while in use: %d %s", rec.Code, rec.Body)
-	}
-	for _, b := range builtinsState() {
-		if b.ID == "otel" && (!b.On || b.Chosen || b.InUse != 1 || b.Use != "Sending to a collector" || b.Source != pluginrt.FromInUse) {
-			t.Fatalf("otel in use: %+v", b)
-		}
 	}
 }
 
@@ -220,7 +201,6 @@ func TestBuiltinConfig(t *testing.T) {
 		`{"id":"gateway","config":{"other":1}}`,
 		`{"id":"gateway","on":true,"config":{"callsPage":10}}`,
 		`{"id":"gateway"}`,
-		`{"id":"library","config":{"callsPage":10}}`,
 	} {
 		if rec := postBuiltin(h, bad); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", bad, rec.Code, rec.Body)
@@ -229,13 +209,10 @@ func TestBuiltinConfig(t *testing.T) {
 	if b := gw(); b.Config["callsPage"] != int64(50) {
 		t.Fatalf("a refused one written: %+v", b)
 	}
-	// the Library's tabs the reader hid (lantian_x on X), the page's alone
-	if rec := postBuiltin(h, `{"id":"library","config":{"hide":"hooks,env"}}`); rec.Code != http.StatusOK {
-		t.Fatalf("library hide: %d %s", rec.Code, rec.Body)
-	}
+	// boot.js hands the page what the user set: the gateway's page size
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
-	if !strings.Contains(rec.Body.String(), `"pluginConfig":{"gateway":{"callsPage":50},"library":{"hide":"hooks,env"}}`) {
+	if !strings.Contains(rec.Body.String(), `"pluginConfig":{"gateway":{"callsPage":50}}`) {
 		t.Fatalf("boot.js: %s", rec.Body)
 	}
 }
@@ -330,43 +307,6 @@ func TestBuiltinsTranslated(t *testing.T) {
 	}
 }
 
-// Web search's row says what a model that can't search is searched with
-// now (netube99 on X): nothing yet in a new home, a search API once one
-// is set, and none while it is off.
-func TestBuiltinSearchSaysWhatSearches(t *testing.T) {
-	builtinHome(t)
-	if _, err := pluginrt.Settle(); err != nil {
-		t.Fatal(err)
-	}
-	search := func() builtinJSON {
-		for _, b := range builtinsState() {
-			if b.ID == "search" {
-				return b
-			}
-		}
-		t.Fatal("no search row")
-		return builtinJSON{}
-	}
-	if b := search(); !b.On || len(b.Searches) != 0 {
-		t.Fatalf("a new home: %+v", b)
-	}
-	if err := provider.SetSearchAPI(provider.SearchAPI{Vendor: "tavily", Key: "tvly-test"}); err != nil {
-		t.Fatal(err)
-	}
-	if b := search(); !b.On || !slices.Equal(b.Searches, []string{"Tavily"}) {
-		t.Fatalf("with Tavily: %+v", b)
-	}
-	if err := provider.RemoveSearchAPI("tavily"); err != nil {
-		t.Fatal(err)
-	}
-	if err := pluginrt.Set("search", false); err != nil {
-		t.Fatal(err)
-	}
-	if b := search(); b.On || b.Searches != nil {
-		t.Fatalf("off: %+v", b)
-	}
-}
-
 // A built-in with settings says where they are, and its page on or off,
 // for its row to go to both (netube99 on X: masking's switch, settings and
 // page didn't name each other)
@@ -375,20 +315,10 @@ func TestBuiltinSaysWhereItsSettingsAre(t *testing.T) {
 	if _, err := pluginrt.Settle(); err != nil {
 		t.Fatal(err)
 	}
-	if err := pluginrt.Set("redact", false); err != nil {
-		t.Fatal(err)
-	}
 	want := map[string][3]string{
-		"redact":   {"privacy #redactList", "masking", ""},
-		"search":   {"models #searchList", "", ""},
-		"otel":     {"otel #otelList", "", ""},
-		"gateway":  {"network #portList", "gateway", ""},
-		"library":  {"", "library", ""},
-		"groups":   {"", "", "groups"},
-		"budget":   {"", "", "gateway"},
-		"rotation": {"", "", "providers"},
-		"warmups":  {"", "", "providers"},
-		"tools":    {"", "", "plugins"},
+		"gateway": {"network #portList", "gateway", ""},
+		"usage":   {"", "usage", ""},
+		"routing": {"", "routing", ""},
 	}
 	for _, b := range builtinsState() {
 		w, ok := want[b.ID]
@@ -398,9 +328,6 @@ func TestBuiltinSaysWhereItsSettingsAre(t *testing.T) {
 		delete(want, b.ID)
 		if got := [3]string{b.SetAt, b.Page, b.Opens}; got != w {
 			t.Errorf("%s (on %v): %q, want %q", b.ID, b.On, got, w)
-		}
-		if b.ID == "redact" && b.On {
-			t.Error("redact stayed on")
 		}
 	}
 	if len(want) > 0 {

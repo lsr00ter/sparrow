@@ -4,5 +4,6 @@ package all
 
 import (
 	_ "github.com/yetone/magpie/plugins/gateway"
+	_ "github.com/yetone/magpie/plugins/routing"
 	_ "github.com/yetone/magpie/plugins/usage"
 )

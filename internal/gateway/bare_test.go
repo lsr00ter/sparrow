@@ -8,11 +8,13 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// A model's id without a provider in it that names a routing group is the
-// group's: the same members, in the same order, the next taking a request
-// the one before can't, as "group/<id>" is. However a vendor spells the
-// model, its found group is what it names. With no group, it is one
-// provider's as before, and "provider/model" is always that provider's.
+// A model's id without a provider in it that names a routing group the
+// user made is the group's: the same members, in the same order, the next
+// taking a request the one before can't, as "group/<id>" is. A model two
+// providers serve, whose group magpie found, is refused however the vendor
+// spells it: each provider must be asked for by its provider/model id.
+// With no group, a model one provider serves is that provider's, and
+// "provider/model" is always that provider's.
 func TestBareIDIsTheGroups(t *testing.T) {
 	fresh(t)
 	a, b := &keyed{}, &keyed{fail: map[string]int{"kb": 429}}
@@ -48,11 +50,12 @@ func TestBareIDIsTheGroups(t *testing.T) {
 		}
 	}
 
-	// the found group of grok-4.7, by its id's spelling or the vendors'
+	// the found group of grok-4.7, by its id's spelling or the vendors':
+	// refused, both, naming each provider's id
 	for _, id := range []string{"grok-4-7", "grok-4.7"} {
-		code, _, _, r := ask(id)
-		if code != 200 || r.Group == nil || r.Group.ID != "auto-grok-4-7" {
-			t.Fatalf("%s: %d %+v", id, code, r.Group)
+		code, body, _, _ := ask(id)
+		if code != 400 || !strings.Contains(body, "a/grok-4.7") || !strings.Contains(body, "b/grok-4.7") {
+			t.Fatalf("%s: %d %s", id, code, body)
 		}
 	}
 
@@ -67,13 +70,14 @@ func TestBareIDIsTheGroups(t *testing.T) {
 		t.Fatalf("only-a: %d %+v %s", code, r.Group, c.Provider)
 	}
 
-	// a found group the user removed names nothing: the model is one
-	// provider's again, and only as a vendor spells it
+	// a found group the user removed names nothing: the model is its
+	// providers' again, and refused by the bare name they both serve; only
+	// a vendor's spelling of it is 404
 	if err := provider.DeleteGroup("auto-grok-4-7"); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, c, r = ask("grok-4.7"); code != 200 || r.Group != nil || c.Provider != "a" {
-		t.Fatalf("grok-4.7 without its group: %d %+v %s", code, r.Group, c.Provider)
+	if code, body, _, _ := ask("grok-4.7"); code != 400 || !strings.Contains(body, "a/grok-4.7") || !strings.Contains(body, "b/grok-4.7") {
+		t.Fatalf("grok-4.7 without its group: %d %s", code, body)
 	}
 	if code, _ := postAs(t, s, "", `{"model":"grok-4-7","messages":[{"role":"user","content":"hi"}]}`); code != 404 {
 		t.Fatalf("grok-4-7 without its group: %d", code)

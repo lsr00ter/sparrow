@@ -1404,6 +1404,39 @@ func groupForIn(all []Group, id string) (string, bool) {
 	return groupNamed(all, id)
 }
 
+// FoundServers is the "provider/model" ids of the untouched group magpie
+// found for a bare model's id, however the name is spelled (grok-4-7 is
+// the group of grok-4.7): the providers a request for the name would go
+// between. nil when the id names no group, the group is the user's (a
+// group they made of that name, a found one they changed, or a found one
+// they removed), or the id already names a provider (a/m).
+func FoundServers(id string) []string {
+	id = ThroughSelf(strings.TrimSuffix(strings.TrimSpace(id), "[1m]"))
+	if id == "" || IsGroupRef(id) || strings.Contains(id, "/") {
+		return nil
+	}
+	bare := ""
+	if ref, ok := GroupFor(id); ok {
+		bare, _ = strings.CutPrefix(ref, GroupPrefix)
+	}
+	if bare == "" {
+		bare = "auto-" + Slug(sameModel(id))
+	}
+	for _, g := range storedFile().Groups {
+		if g.ID == bare {
+			return nil // the user's, or one they removed
+		}
+	}
+	var out []string
+	for _, e := range providerEntries() {
+		if AutoGroupOf(e.Provider.ID, e.Model) != bare || slices.Contains(out, e.ID) {
+			continue
+		}
+		out = append(out, e.ID)
+	}
+	return out
+}
+
 // groupNamed is the group whose name, not its id, the request gave: a
 // client the user typed the group's name into (ZCode's own model field)
 // asks for it so, and a group renamed keeps its id (MOMO on Discord: "DS

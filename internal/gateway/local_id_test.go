@@ -157,7 +157,7 @@ func TestLocalModelIDOnEveryRoute(t *testing.T) {
 		}
 	}
 
-	// the bare id is the group magpie found over both relays
+	// the group magpie found over both relays, which the bare id is not
 	gid, ok := provider.GroupFor("deepseek-v4.1-flash")
 	if !ok {
 		t.Fatal("no found group for deepseek-v4.1-flash")
@@ -171,11 +171,12 @@ func TestLocalModelIDOnEveryRoute(t *testing.T) {
 	if want := []string{"relay-a/deepseek-v4.1-flash", "relay-b/deepseek-v4.1-flash"}; !slices.Equal(members, want) {
 		t.Fatalf("%s has %v, want %v", gid, members, want)
 	}
-	if w := chat("", "deepseek-v4.1-flash"); w.Code != 200 {
+	// ...but two relays serve the bare id, so it is refused: each must be
+	// asked for by its provider/model id
+	if w := chat("", "deepseek-v4.1-flash"); w.Code != 400 || !strings.Contains(w.Body.String(), "relay-a/deepseek-v4.1-flash") || !strings.Contains(w.Body.String(), "relay-b/deepseek-v4.1-flash") {
 		t.Fatalf("the bare id: %d %s", w.Code, w.Body.String())
 	}
-	got := append(seenA.all(), seenB.all()...)
-	if len(got) != 1 || got[0] != "deepseek-v4.1-flash-1017" && got[0] != "deepseek-v4.1-flash" {
+	if got := append(seenA.all(), seenB.all()...); len(got) != 0 {
 		t.Fatalf("the bare id asked %v", got)
 	}
 

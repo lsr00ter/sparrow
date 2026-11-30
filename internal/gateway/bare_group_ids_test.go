@@ -18,7 +18,9 @@ import (
 // serves a model by (that bare id is the model row's, which reaches the
 // group as the gateway routes it, listed once), a group magpie found
 // (auto/glm-5.3, listed as glm-5.3 already), and a group a key may not
-// use. Off, the list is as it was.
+// use. A model two providers serve is refused by its bare id, so neither
+// it nor its found group is listed as glm-5.3; the group's own row
+// (auto/glm-5.3) stays. Off, the list is as it was.
 func TestBareIDsListUserGroups(t *testing.T) {
 	fresh(t)
 	for _, p := range []provider.Provider{
@@ -82,8 +84,8 @@ func TestBareIDsListUserGroups(t *testing.T) {
 	if !slices.Equal(on[:len(off)], off) || count(on, "fast") != 1 || count(on, "group/fast") != 1 {
 		t.Fatalf("on: %v, want %v and then fast once", on, off)
 	}
-	if count(on, "only-a") != 1 || slices.Contains(on, "auto-glm-5-3") || count(on, "glm-5.3") != 1 {
-		t.Fatalf("on: only-a and glm-5.3 once each, no auto-glm-5-3: %v", on)
+	if count(on, "only-a") != 1 || slices.Contains(on, "auto-glm-5-3") || count(on, "glm-5.3") != 0 || !slices.Contains(on, "auto/glm-5.3") {
+		t.Fatalf("on: only-a once, no bare glm-5.3 (a and b serve it), the found group's auto/glm-5.3, no auto-glm-5-3: %v", on)
 	}
 	rec := httptest.NewRecorder()
 	New().Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/models/fast", nil))

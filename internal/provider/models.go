@@ -4271,9 +4271,9 @@ func entryIn(entries []Entry, id string) (Entry, bool) {
 // It accepts catalog ids, "provider/model" for any model (exposed or not),
 // and a bare model id: the first provider in the Providers order (All)
 // that exposes it, else the one provider that lists it unexposed. The
-// gateway asks GroupFor first, so with found groups on a bare id several
-// providers serve is that group, its members in the same order (MOMO on
-// Discord: glm-5.3 under opencode-go and a6api). magpie writes only
+// gateway refuses a bare id several providers serve before it gets here
+// (400, naming each provider/model), and asks GroupFor first, so a bare id
+// a found group serves may already be that group. magpie writes only
 // provider/model ids into agents' configs, so a bare one is the user's.
 // A group's id resolves to its first member.
 func Resolve(id string) (Provider, string, bool) {
@@ -4302,6 +4302,44 @@ func Resolve(id string) (Provider, string, bool) {
 		return Provider{}, "", false
 	}
 	return resolveIn(providerEntries(), id)
+}
+
+// ExactServers is the "provider/model" ids of each provider on that serves
+// id as a model's own name (Entry.Model), when more than one does. The
+// gateway sends a bare id it is asked for to none of them rather than
+// silently to the first, so a request goes to the model its client named;
+// the error lists these. A group's id, an id magpie wrote itself
+// (provider/model) and a prefix that names an on provider answer nil:
+// each already names the provider that serves it.
+func ExactServers(id string) []string {
+	// read as Resolve reads it: Claude Code's mark for a 1M window
+	id = ThroughSelf(strings.TrimSuffix(strings.TrimSpace(id), "[1m]"))
+	if id == "" || IsGroupRef(id) {
+		return nil
+	}
+	entries := providerEntries()
+	for i := range entries {
+		if entries[i].ID == id {
+			return nil
+		}
+	}
+	if pid, _, ok := strings.Cut(id, "/"); ok {
+		if p := lookIn(sharedAll(), pid); p != nil && p.On() && !p.ServesNone() {
+			return nil
+		}
+	}
+	seen := map[string]bool{}
+	var ids []string
+	for i := range entries {
+		if e := &entries[i]; e.Model == id && !seen[e.Provider.ID] {
+			seen[e.Provider.ID] = true
+			ids = append(ids, e.ID)
+		}
+	}
+	if len(ids) < 2 {
+		return nil
+	}
+	return ids
 }
 
 func resolveIn(entries []Entry, id string) (Provider, string, bool) {

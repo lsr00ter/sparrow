@@ -208,10 +208,12 @@ func ownFirst(r *http.Request, agent, m string) (string, bool) {
 	return to, true
 }
 
-// offSpreadRefused is the error for a bare model's id several providers
-// serve, none the agent's own, while found groups are off (provider.OffSpread).
-func offSpreadRefused(model string, ids []string) string {
-	return fmt.Sprintf("%q is served by %s in Magpie and auto groups are off, so Magpie picks none of them: ask for one by its provider/model id, or turn auto groups on (magpie group auto on)", model, strings.Join(ids, ", "))
+// exactSpreadRefused is the error for a bare model's id several providers
+// serve: Magpie routes a request by the model its client names, and a bare
+// id names more than one, so it goes to none of them unless the client says
+// which. The error lists each id that serves it.
+func exactSpreadRefused(model string, ids []string) string {
+	return fmt.Sprintf("%q is served by %s in Magpie: ask for one by its provider/model id", model, strings.Join(ids, ", "))
 }
 
 // wiresKey carries the upstream names in force on a request's context: read
@@ -3107,11 +3109,25 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// a name that is a routing group's — its id or name bare, or Codex's
 	// spelling of a group's model (#750) — is that group, as asked for or
 	// as an agent's config names its stand-in
+	var spreadIDs []string
+	var spreadFor string
 	grouped := func(m string) string {
 		if id, ok := ownFirst(r, agent, m); ok {
 			// a bare name the agent's own subscription serves: there,
 			// before a group magpie found or another vendor
 			return id
+		}
+		// a bare name the group magpie found serves from several
+		// providers goes to none of them: refused below, naming each,
+		// unless the user changed the group or set this agent to it
+		if _, held := keyHolds(r); !held {
+			if servers := provider.FoundServers(m); len(servers) > 1 {
+				gid, found := provider.GroupFor(m)
+				if !found || SetToGroup == nil || !SetToGroup(agent, gid) {
+					spreadIDs, spreadFor = servers, m
+					return m
+				}
+			}
 		}
 		if id, ok := keyGroupFor(r, m); ok {
 			return id
@@ -3211,12 +3227,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	}
 	// any Claude Code subagent's turn, moved or not, for the Routing page's tag
 	subagentID := subagentTurnOf(r, agent, call.Kind, body, desktopPick != nil || claudePick != nil || subagentEffort != "")
+	// the model the client named is the one that answers: a bare id
+	// several providers serve goes to none of them rather than to the
+	// first in order, and the error names each provider/model that serves
+	// it (a prefixed id, a group's, a held key's and a bare id one
+	// provider serves go on)
 	if _, held := keyHolds(r); !held {
-		// auto groups off: a bare name several vendors serve, none the
-		// agent's own, goes to none of them (freefcw on X)
-		if ids := provider.OffSpread(agent, asked); len(ids) > 0 {
+		ids := spreadIDs
+		if asked != spreadFor {
+			ids = nil // a stand-in moved the request since
+		}
+		if len(ids) == 0 {
+			ids = provider.ExactServers(asked)
+		}
+		if len(ids) > 1 {
 			call.Status, call.Error = 400, "model on several providers"
-			writeError(w, from, 400, offSpreadRefused(call.Model, ids))
+			writeError(w, from, 400, exactSpreadRefused(call.Model, ids))
 			turnedAway()
 			return
 		}

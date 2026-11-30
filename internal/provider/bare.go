@@ -15,15 +15,15 @@ import (
 // nobody asked to grow keeps its ids.
 //
 // A bare id is listed only where a request for it goes, as the gateway
-// routes it: two providers' gpt-5.6-sol is one row, the routing group magpie
-// found for it (its members in the Providers order, failed over between),
-// or with found groups off the first provider in the Providers order. A
-// bare id that is a catalog id already, or that the gateway would take to
-// a model the list doesn't show (a gateway key held to other models, an
-// id like anthropic/claude-x that names a provider of the user's), isn't
-// listed by it. A routing group the user made is listed by its own id as
-// well (fast for group/fast, glm-5.2 for group/glm-5.2), where a
-// request for that id reaches the group.
+// routes it: two providers' gpt-5.6-sol is refused by the gateway (each
+// must be asked for by its provider/model id), so no bare id is listed for
+// it unless a group the user made takes that name. A bare id that is a
+// catalog id already, or that the gateway would take to a model the list
+// doesn't show (a gateway key held to other models, an id like
+// anthropic/claude-x that names a provider of the user's), isn't listed by
+// it. A routing group the user made is listed by its own id as well (fast
+// for group/fast, glm-5.2 for group/glm-5.2), where a request for that id
+// reaches the group.
 
 // BareModelIDs says whether /v1/models lists models by their bare ids too.
 func BareModelIDs() bool { return settings.Shared().BareModelIDs }
@@ -82,6 +82,12 @@ func BareEntries(shown []Entry) []Bare {
 		}
 		seen[m] = true
 		if i := bareTarget(shown, all, entries, m); i >= 0 {
+			// a bare id several providers serve goes to none of them (the
+			// gateway refuses it), unless a group of the user's takes it:
+			// not listed, so the list never offers what a request can't reach
+			if (len(ExactServers(m)) > 1 || len(FoundServers(m)) > 1) && (shown[i].Group == "" || !shown[i].Named) {
+				continue
+			}
 			out = append(out, Bare{ID: m, Of: i})
 			reached[i] = true
 		}
