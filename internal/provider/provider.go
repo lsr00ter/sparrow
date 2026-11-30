@@ -48,6 +48,13 @@ const (
 // Protocols in the order magpie prefers them when it has to translate.
 var Protocols = []Protocol{Chat, Responses, Anthropic}
 
+// Provider.AsSent's two set values. Empty is the third: send as the client
+// wrote it only where that is what the vendor serves.
+const (
+	AsSentOn  = "as-sent"
+	AsSentOff = "rewrite"
+)
+
 // Provider is one configured vendor.
 type Provider struct {
 	ID   string `json:"id"`
@@ -262,6 +269,12 @@ type Provider struct {
 	// can't keep to); one more waits for room (see RPMLimit). 0 is no
 	// limit.
 	MaxRPM int `json:"maxRPM,omitempty"`
+	// ProviderRPM is how many requests a minute all of its keys or accounts
+	// together send the vendor, over the same rolling minute as MaxRPM: a
+	// provider with ten keys under a MaxRPM of 10 otherwise sends 100 a
+	// minute, which no vendor's own cap keeps to. One more waits for room
+	// there as for MaxRPM (see ProviderRPMLimit). 0 is no limit.
+	ProviderRPM int `json:"providerRPM,omitempty"`
 	// MaxImages is the most images one request to it may carry, by the
 	// user's word: by model id, "*" for all its models (100milionseek's
 	// and Coarena's APIs take 8 a request and refuse the ninth with 400,
@@ -369,6 +382,17 @@ type Provider struct {
 	// OpenAI-only fields left out) fails. Off, the default, keeps that
 	// fitting, which a backend that isn't OpenAI's needs (#350).
 	CodexAsSent bool `json:"codexAsSent,omitempty"`
+
+	// AsSent has a request go to the vendor as the client wrote it on the
+	// wire: its head's lines in its own order and case, its body byte for
+	// byte but for the machine it names, over its own TLS hello — rather
+	// than the request magpie builds. A relay that serves one client alone
+	// reads the hello and the head as that client's and refuses anything
+	// else (#1758 is the same check on Codex). Empty, the default, sends a
+	// request so only to a relay that serves Claude Code and holds no
+	// account; AsSentOn sends it so to every provider on the client's own
+	// API, and AsSentOff never does.
+	AsSent string `json:"asSent,omitempty"`
 
 	// ImageFilesOff, `image-files=off`, has DeepSeek's own API sent an
 	// agent's inline images inline on every turn. By default each goes up
@@ -1252,6 +1276,9 @@ func accountSettings(a, pk Provider) Provider {
 	a.AccountConcurrency, a.QueueLimit, a.QueueWait = pk.AccountConcurrency, pk.QueueLimit, pk.QueueWait
 	a.AccountWeights = pk.AccountWeights
 	a.MaxRPM = pk.MaxRPM
+	// and the limit across all of them: a subscription's accounts send
+	// through one vendor too (ProviderRPM)
+	a.ProviderRPM = pk.ProviderRPM
 	a.MaxImages = pk.MaxImages
 	// how long a request to it alone is kept while it is busy
 	a.Patience = pk.Patience
@@ -1280,6 +1307,10 @@ func accountSettings(a, pk Provider) Provider {
 	a.ReplyHeaders = pk.ReplyHeaders
 	// and the headers of the agent's requests passed on
 	a.PassHeaders = pk.PassHeaders
+	// and whether its requests go as the client sent them, the
+	// subscription's own included (AsSent): kept like the rest of these, or
+	// a save of an account's row would drop it
+	a.AsSent = pk.AsSent
 	return a
 }
 
@@ -2127,6 +2158,14 @@ func normalize(p Provider) Provider {
 			break
 		}
 	}
+	// the wire profile a request goes as (as_sent.go). A profile the provider
+	// cannot carry — one that moved to another API since, or was put in
+	// providers.json by hand on one with no TLS hello — goes as magpie builds
+	// it, never as the client's own bytes: the fallback must not be the one
+	// thing a named profile exists to keep out
+	if !p.TakesAsSentProfile(p.AsSent) {
+		p.AsSent = ""
+	}
 	p.Gemini = GeminiBase(p.Gemini)
 	p.MediaAPI = MediaAPIOf(p.MediaAPI)
 	p.aiStudioNative()
@@ -2209,6 +2248,7 @@ func normalize(p Provider) Provider {
 	p.AccountWeights = normalAccountWeights(p.AccountWeights)
 	p.QueueLimit, p.QueueWait = min(max(p.QueueLimit, 0), MaxQueueLimit), min(max(p.QueueWait, 0), MaxQueueWait)
 	p.MaxRPM = min(max(p.MaxRPM, 0), MaxRPMLimit)
+	p.ProviderRPM = min(max(p.ProviderRPM, 0), MaxRPMLimit)
 	p.MaxImages = normalMaxImages(p.MaxImages)
 	p.QuotaRest = min(max(p.QuotaRest, 0), MaxQuotaRest)
 	if p.RestCap != RestCapOff {

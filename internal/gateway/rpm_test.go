@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -222,6 +223,12 @@ const rlPath, rlBody = "/v1/chat/completions", `{"model":"rl/m","messages":[{"ro
 // gone wrong ends.
 const rpmBound = 2 * time.Minute
 
+// places is one minute for who, as a limiter takes them: the tests that
+// work one minute at a time.
+func places(who string, limit int) []rpmPlace {
+	return []rpmPlace{{who: who, limit: limit}}
+}
+
 // atOnce is r's answer, failing the test if its request starts a wait for
 // room in the minute instead: on the held clock such a wait never ends on
 // its own, so the request either answers without one or is seen waiting.
@@ -277,14 +284,17 @@ func rpmEventually(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// rpmGateway is a gateway as the real server serves it (lanGuard in
-// front), with a provider "rl" of one key whose MaxRPM is limit.
-func rpmGateway(t *testing.T, v *minuteVendor, limit int) (*Server, string) {
+// rpmGatewayFor is a gateway as the real server serves it (lanGuard in
+// front), with one provider "rl" at the vendor v, its id, name, models and
+// addresses set here: its keys and its limits are the test's.
+func rpmGatewayFor(t *testing.T, v *minuteVendor, p provider.Provider) (*Server, string) {
 	t.Helper()
 	fresh(t)
 	up := httptest.NewServer(v)
 	t.Cleanup(up.Close)
-	if err := provider.Save(provider.Provider{ID: "rl", Name: "Limited", Key: "k", Models: []string{"m"}, Chat: up.URL + "/v1", Anthropic: up.URL, MaxRPM: limit}); err != nil {
+	p.ID, p.Name, p.Models = "rl", "Limited", []string{"m"}
+	p.Chat, p.Anthropic = up.URL+"/v1", up.URL
+	if err := provider.Save(p); err != nil {
 		t.Fatal(err)
 	}
 	s := New()
@@ -295,6 +305,12 @@ func rpmGateway(t *testing.T, v *minuteVendor, limit int) (*Server, string) {
 		t.Cleanup(v.clock.release)
 	}
 	return s, gw.URL
+}
+
+// rpmGateway is rpmGatewayFor with one key whose MaxRPM is limit.
+func rpmGateway(t *testing.T, v *minuteVendor, limit int) (*Server, string) {
+	t.Helper()
+	return rpmGatewayFor(t, v, provider.Provider{Key: "k", MaxRPM: limit})
 }
 
 // coeo91 on Discord: OpenRouter's free models take 20 requests a minute,
@@ -313,6 +329,95 @@ func TestMaxRPMWaitsForRoomInTheMinute(t *testing.T) {
 	t0 := clk.Now()
 	for i := range 2 {
 		what := fmt.Sprintf("request %d, with room in the minute,", i+1)
+		if r := clk.atOnce(t, what, askRPM(context.Background(), gw, rlPath, rlBody)); r.err != nil || r.code != 200 || !strings.Contains(r.body, `"ok"`) {
+			t.Fatalf("request %d: %v %d %s", i+1, r.err, r.code, r.body)
+		}
+	}
+	third := askRPM(context.Background(), gw, rlPath, rlBody)
+	until := clk.waitsUntil(t, "the third")
+	if want := t0.Add(window + rpmSlack); !until.Equal(want) {
+		t.Fatalf("the third waits to go %s after the first, want the window and slack, %s", until.Sub(t0), want.Sub(t0))
+	}
+	if n := len(v.times()); n != 2 {
+		t.Fatalf("the vendor saw %d while the third waits, want 2", n)
+	}
+	clk.advance(until.Sub(clk.Now()))
+	if r := rpmAnswered(t, "the third", third); r.err != nil || r.code != 200 || !strings.Contains(r.body, `"ok"`) {
+		t.Fatalf("request 3: %v %d %s", r.err, r.code, r.body)
+	}
+	at := v.times()
+	if len(at) != 3 {
+		t.Fatalf("the vendor saw %d requests, want 3", len(at))
+	}
+	if d := at[2].Sub(at[0]); d < window {
+		t.Fatalf("the vendor saw the third %s after the first, inside the %s window", d, window)
+	}
+}
+
+// A request counts in every minute it has a limit in and waits for the
+// latest of them: one with room in its key's minute and none in its
+// provider's waits for the provider's, giving it back frees both, and a
+// wait too long is refused naming the minute that bound.
+func TestRPMReserveWaitsForEveryMinute(t *testing.T) {
+	shortMinute(t, time.Minute, 2*time.Minute)
+	var l rpms
+	t0 := time.Now()
+	// a key with room for five, its provider for two
+	both := func() []rpmPlace {
+		return []rpmPlace{{who: "rl#k", limit: 5}, {who: rpmProviderWho("rl"), limit: 2}}
+	}
+	for _, c := range []time.Duration{0, 10 * time.Second} {
+		if at, err := l.reserve(both(), 0, t0.Add(c)); err != nil || at.Sub(t0) != c {
+			t.Fatalf("at %s: %s %v, want room in both minutes", c, at.Sub(t0), err)
+		}
+	}
+	at, err := l.reserve(both(), 0, t0.Add(20*time.Second))
+	if err != nil || at.Sub(t0) != 60*time.Second {
+		t.Fatalf("the third: %s %v, want 60s, a minute after the first in the provider's minute", at.Sub(t0), err)
+	}
+	if n := l.used("rl#k"); n != 3 {
+		t.Fatalf("the key's minute counts %d, want the third counted there too", n)
+	}
+	// 40s away, past a longest of 1s: refused, and the refusal names the
+	// provider's minute, the one that bound
+	_, err = l.reserve(both(), time.Second, t0.Add(20*time.Second))
+	var e *errRPM
+	if !errors.As(err, &e) || e.limit != 2 {
+		t.Fatalf("refused with %v, want an errRPM naming the provider's limit of 2", err)
+	}
+	l.giveBack(both(), at)
+	if n := l.used("rl#k"); n != 2 {
+		t.Fatalf("after giving back, the key's minute counts %d, want 2", n)
+	}
+	if n := l.used(rpmProviderWho("rl")); n != 2 {
+		t.Fatalf("after giving back, the provider's minute counts %d, want 2", n)
+	}
+	if l.free(both()) {
+		t.Fatal("the provider's minute reads free with its two places taken")
+	}
+	if !l.free(places("rl#k", 5)) {
+		t.Fatal("the key's minute reads full with two of five taken")
+	}
+}
+
+// A provider with more than one key sends its MaxRPM from each of them:
+// ten keys at ten a minute are a hundred a minute at the vendor, which no
+// vendor's own cap keeps to. With two keys at ten a minute and a
+// ProviderRPM of two, through the real server, two requests go at once and
+// the third waits for the provider's minute though both keys have room,
+// then is answered.
+func TestProviderRPMHoldsTheWholeProviderToItsMinute(t *testing.T) {
+	window := 1500 * time.Millisecond
+	slackMinute(t, window, time.Minute)
+	v := &minuteVendor{clock: holdMinute(t)}
+	_, gw := rpmGatewayFor(t, v, provider.Provider{
+		Key: "first", Keys: []provider.KeyAccount{{Key: "second"}},
+		MaxRPM: 10, ProviderRPM: 2,
+	})
+	clk := v.clock
+	t0 := clk.Now()
+	for i := range 2 {
+		what := fmt.Sprintf("request %d, with room in the provider's minute,", i+1)
 		if r := clk.atOnce(t, what, askRPM(context.Background(), gw, rlPath, rlBody)); r.err != nil || r.code != 200 || !strings.Contains(r.body, `"ok"`) {
 			t.Fatalf("request %d: %v %d %s", i+1, r.err, r.code, r.body)
 		}
@@ -540,7 +645,7 @@ func TestRPMWaitsAndGiveBacksTogether(t *testing.T) {
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(i%4)*100*time.Millisecond+50*time.Millisecond)
 			defer cancel()
-			l.wait(ctx, "x", 3, 0)
+			l.wait(ctx, places("x", 3), 0)
 		}()
 	}
 	done := make(chan struct{})
@@ -561,7 +666,7 @@ func TestRPMReserve(t *testing.T) {
 	var l rpms
 	t0 := time.Now()
 	at := func(d time.Duration, longest time.Duration) (time.Duration, error) {
-		got, err := l.reserve("x", 2, longest, t0.Add(d))
+		got, err := l.reserve(places("x", 2), longest, t0.Add(d))
 		return got.Sub(t0), err
 	}
 	for _, c := range []struct{ now, want time.Duration }{
@@ -583,12 +688,12 @@ func TestRPMReserve(t *testing.T) {
 	if !ok || e.retryAfter() != "150" {
 		t.Fatalf("past the longest: %v, want an errRPM in 150s", err)
 	}
-	l.giveBack("x", t0.Add(130*time.Second))
-	l.giveBack("x", t0.Add(120*time.Second))
+	l.giveBack(places("x", 2), t0.Add(130*time.Second))
+	l.giveBack(places("x", 2), t0.Add(120*time.Second))
 	if got, err := at(31*time.Second, 2*time.Minute); err != nil || got != 120*time.Second {
 		t.Fatalf("after two given back: %s %v, want 120s", got, err)
 	}
-	if l.free("x", 0) != true {
+	if l.free(places("x", 0)) != true {
 		t.Fatal("no limit isn't free")
 	}
 }
@@ -605,14 +710,14 @@ func TestRPMReserveKeepsTheSlack(t *testing.T) {
 		{0, 0}, {10 * time.Second, 61 * time.Second},
 		{70 * time.Second, 122 * time.Second}, // a minute and the slack after 61
 	} {
-		got, err := l.reserve("x", 1, 0, t0.Add(c.now))
+		got, err := l.reserve(places("x", 1), 0, t0.Add(c.now))
 		if err != nil || got.Sub(t0) != c.want {
 			t.Fatalf("at %s: %s %v, want %s", c.now, got.Sub(t0), err, c.want)
 		}
 	}
 	l = rpms{}
-	l.reserve("x", 1, 0, t0)
-	if got, _ := l.reserve("x", 1, 0, t0.Add(60500*time.Millisecond)); got.Sub(t0) != 61*time.Second {
+	l.reserve(places("x", 1), 0, t0)
+	if got, _ := l.reserve(places("x", 1), 0, t0.Add(60500*time.Millisecond)); got.Sub(t0) != 61*time.Second {
 		t.Fatalf("half a second into the slack: %s, want 61s", got.Sub(t0))
 	}
 }

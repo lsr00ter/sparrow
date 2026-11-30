@@ -45,6 +45,11 @@ const providerUsage = `usage:
   magpie provider set <id> k=v…           change a provider's settings, with the same k=v pairs as add;
                                           codex=as-sent sends Codex's Responses requests as Codex sent them
                                           (a relay that checks they are Codex's own), codex=default fits them;
+                                          as-sent=magpie, the default, sends every request as magpie builds it;
+                                          as-sent=claude sends it as Claude Code wrote it, as-sent=codex as Codex did
+                                          (the TLS hello, the headers in their order and case, the body), whichever
+                                          client asked; as-sent=client sends the client's own bytes instead, machine
+                                          it came from and all, so only where that client is the one the relay serves;
                                           user-agent=agent, the default, sends the User-Agent the agent gave
                                           (pi, opencode…); user-agent=magpie sends magpie's in its place;
                                           compaction=native asks the provider Codex's own compaction and hands
@@ -150,6 +155,7 @@ const providerUsage = `usage:
                                           past either a request is turned away with a 429 (0: no bound)
   magpie provider rpm <id> [n|off]        how many requests each account or key sends the vendor in any minute;
                                           one more waits for room, up to 2 minutes, then is turned away with a 429
+  magpie provider rpm-all <id> [n|off]    how many requests all its accounts or keys together send in any minute
   magpie provider first-token <id> [seconds|off]
                                           how long a streamed reply may take to begin before the next account or key
                                           is asked; the last is waited for (off: the group's, or none)
@@ -746,6 +752,8 @@ func providerCmd(args []string) error {
 		return queueCmd(rest)
 	case "rpm":
 		return rpmCmd(rest)
+	case "rpm-all", "all-rpm", "total-rpm":
+		return rpmAllCmd(rest)
 	case "first-token":
 		return firstTokenCmd(rest)
 	case "at-once", "accounts-at-once":
@@ -1396,6 +1404,48 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 				p.CodexAsSent = false
 			default:
 				return fmt.Errorf("codex=as-sent|default, not %q", v)
+			}
+		case "as-sent":
+			// the one profile every request to it wears: default (magpie's
+			// own head, and what a provider added now gets), magpie, claude,
+			// codex, or client — the client's own bytes, opt-in, for a relay
+			// that reads one client alone and refuses anything magpie built
+			// (Provider.AsSent, provider/as_sent.go)
+			prof := strings.ToLower(strings.TrimSpace(v))
+			if prof == "" {
+				prof = "default"
+			}
+			switch prof {
+			case "default", "auto":
+				p.AsSent = ""
+			case "magpie", "off", "no", "rewrite":
+				p.AsSent = provider.AsSentMagpie
+			case "claude", "claude-code":
+				if p.Account != nil {
+					return fmt.Errorf("%s signs in with an account of its own, whose login a profile's head would replace", p.Name)
+				}
+				if !p.TakesAsSentProfile(provider.AsSentClaude) {
+					return fmt.Errorf("%s isn't on Anthropic's API over TLS, where Claude Code's profile goes", p.Name)
+				}
+				p.AsSent = provider.AsSentClaude
+			case "codex":
+				if p.Account != nil {
+					return fmt.Errorf("%s signs in with an account of its own, whose login a profile's head would replace", p.Name)
+				}
+				if !p.TakesAsSentProfile(provider.AsSentCodex) {
+					return fmt.Errorf("%s isn't on the Responses API over TLS, where Codex's profile goes", p.Name)
+				}
+				p.AsSent = provider.AsSentCodex
+			case "client", "on", "yes", "as-sent":
+				if p.Account != nil {
+					return fmt.Errorf("%s signs in with an account of its own, whose login the client's own bytes would replace", p.Name)
+				}
+				if !p.TakesAsSentProfile(provider.AsSentClient) {
+					return fmt.Errorf("%s isn't on Anthropic's or the Responses API over TLS, where the client's own bytes go", p.Name)
+				}
+				p.AsSent = provider.AsSentClient
+			default:
+				return fmt.Errorf("as-sent=default|magpie|claude|codex|client, not %q", v)
 			}
 		case "image-files":
 			// off: DeepSeek's own API is sent an agent's images inline on
@@ -2398,6 +2448,48 @@ func rpmCmd(rest []string) error {
 		fmt.Printf("%s · each account or key: at most %d requests a minute\n", p.Name, n)
 	} else {
 		fmt.Printf("%s · each account or key: no limit on requests a minute\n", p.Name)
+	}
+	// a limit on all of them together is the other minute (rpm-all), and
+	// saying nothing about it here would read as none at all
+	if n := p.ProviderRPMLimit(); n > 0 {
+		fmt.Printf("%s · all of them together: at most %d requests a minute\n", p.Name, n)
+	}
+	return nil
+}
+
+// rpmAllCmd shows, or sets, how many requests a minute all of a provider's
+// keys or accounts together may send. Each key's own limit (rpm) bounds it
+// too: a provider with ten keys under a limit of 10 each sends 100 a
+// minute, which is what a vendor counts against the one account behind
+// them.
+func rpmAllCmd(rest []string) error {
+	if len(rest) < 1 || len(rest) > 2 {
+		return fmt.Errorf("magpie provider rpm-all <id> [n|off]")
+	}
+	p, err := provider.Find(rest[0])
+	if err != nil {
+		return err
+	}
+	if len(rest) > 1 {
+		n := 0
+		switch s := strings.ToLower(strings.TrimSpace(rest[1])); s {
+		case "off", "none", "no", "-":
+		default:
+			if n, err = strconv.Atoi(s); err != nil {
+				return fmt.Errorf("requests a minute is a whole number, or off, not %q", rest[1])
+			}
+		}
+		if err := provider.SetProviderRPM(p.ID, n); err != nil {
+			return err
+		}
+		if p, err = provider.Find(p.ID); err != nil {
+			return err
+		}
+	}
+	if n := p.ProviderRPMLimit(); n > 0 {
+		fmt.Printf("%s · all keys and accounts together: at most %d requests a minute\n", p.Name, n)
+	} else {
+		fmt.Printf("%s · all keys and accounts together: no limit on requests a minute\n", p.Name)
 	}
 	return nil
 }

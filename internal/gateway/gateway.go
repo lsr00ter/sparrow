@@ -981,7 +981,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	pruned := make(chan struct{})
 	go func() { defer close(pruned); keepHubPruned(freshCtx) }()
 	defer func() { stopFresh(); <-pruned }()
-	srv := &http.Server{Handler: s.closesWhenHandedOff(s.Front()), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 5 * time.Minute, ConnState: s.unread.note}
+	srv := &http.Server{Handler: s.closesWhenHandedOff(s.Front()), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 5 * time.Minute, ConnState: s.unread.note, ConnContext: withAsSentConn}
 	// what the magpie serving the gateway does, and only it: at once, or
 	// once another magpie on this config folder lets go of it (serving.go:
 	// a Kubernetes rolling update's old pod, draining)
@@ -1108,7 +1108,10 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		StopHub()
 	}()
 	for {
-		err := srv.Serve(ln)
+		// every connection's head is kept as it arrives, for a request that
+		// goes on as the client wrote it (as_sent_tap.go): the server reads
+		// it off the wire before any handler sees the request
+		err := srv.Serve(asSentListener{ln})
 		// or stopAccepting closed it: what this one took finishes once ctx ends
 		if err == nil || errors.Is(err, http.ErrServerClosed) || s.notAccepting.Load() {
 			s.unread.stop()
@@ -2578,7 +2581,7 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 		// a count doesn't wait for room in a MaxRPM's minute: one with
 		// none now is left out, and where none has room the estimate
 		// below says the count (rpm.go)
-		counts = slices.DeleteFunc(counts, func(c candidate) bool { return !s.rpms.free(c.who(), c.p.RPMLimit()) })
+		counts = slices.DeleteFunc(counts, func(c candidate) bool { return !s.rpms.free(rpmPlaces(c.p, c.who())) })
 		// of those resting, only the one back soonest (#1799)
 		counts = probeOne(counts)
 		// a conversation that stays strictly where it is is counted
@@ -4984,11 +4987,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				continue
 			}
 			var inMinute time.Duration
-			if err == nil && c.p.RPMLimit() > 0 {
-				// with a MaxRPM, it then waits for room in the minute, and
-				// goes counted in it; the requests it makes on the way
-				// count too (rpm.go)
-				if inMinute, err = s.rpms.wait(ctx, c.who(), c.p.RPMLimit(), rpmWait(c.p)); err != nil {
+			if places := rpmPlaces(c.p, c.who()); err == nil && limited(places) {
+				// with a MaxRPM, or a ProviderRPM, it then waits for room
+				// in the minute, and goes counted in it; the requests it
+				// makes on the way count too (rpm.go)
+				if inMinute, err = s.rpms.wait(ctx, places, rpmWait(c.p)); err != nil {
 					release()
 				} else {
 					ctx = s.paidFor(ctx, c.p, c.who())
@@ -6889,6 +6892,17 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 		// which images a try named by file (deepseek_files.go)
 		ctx = context.WithValue(ctx, dsSentKey{}, &dsSent{})
 	}
+	// the request goes on as its client wrote it, before any of the tries
+	// below: each of them re-fits the body, and a byte pipe that re-fits it
+	// is one the vendor reads as another client's (as_sent.go)
+	if h := asSentHeadFrom(ctx); asSentWanted(p, to, h) {
+		// the head is claimed at the top of the chain, so the body may still
+		// be arriving: a pipe that wrote half of one is worse than none, and
+		// this request goes as magpie built it
+		if raw, whole := asSentBodyOf(ctx, h); whole {
+			return s.forwardAsSent(ctx, p, to, h, raw)
+		}
+	}
 	res, err = s.forwardOnce(ctx, p, to, path, body, in)
 	if err != nil {
 		// a Remote magpie whose computer came back at another address
@@ -7426,14 +7440,18 @@ func claudeCodeAsks(r *http.Request) bool {
 }
 
 // claudeCodeHeader is one of the headers Claude Code tells itself by: its
-// User-Agent, x-app, the anthropic- ones, its SDK's X-Stainless- ones and
-// its x-claude-code- ones. Never the key it was given.
+// User-Agent, x-app, the anthropic- ones, its SDK's X-Stainless- ones, its
+// x-claude-code- and x-claude-remote- ones, the app running it
+// (x-client-app) and the switch its own client turns on
+// (x-anthropic-additional-protection, client.ts:128). Never the key it was
+// given.
 func claudeCodeHeader(k string) bool {
 	k = strings.ToLower(k)
-	if k == "user-agent" || k == "x-app" {
+	switch k {
+	case "user-agent", "x-app", "x-client-app":
 		return true
 	}
-	for _, p := range []string{"anthropic-", "x-stainless-", "x-claude-code-"} {
+	for _, p := range []string{"anthropic-", "x-anthropic-", "x-stainless-", "x-claude-code-", "x-claude-remote-"} {
 		if strings.HasPrefix(k, p) {
 			return true
 		}
