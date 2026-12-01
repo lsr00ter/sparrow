@@ -2,10 +2,14 @@ package gateway
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // as-sent route: the wire a model goes out on, read from the provider and
@@ -84,6 +88,59 @@ func TestAsSentRouteProblem(t *testing.T) {
 		if got := asSentRouteProblem(c.p, c.model, c.to, c.profile); got != c.want {
 			t.Errorf("%s: problem = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// asSentRouteUpstream saves a provider that speaks one profile's API, and
+// counts how often its vendor is asked.
+func asSentRouteUpstream(t *testing.T, profile string) *int {
+	t.Helper()
+	noRests()
+	t.Cleanup(noRests)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	calls := 0
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++ }))
+	t.Cleanup(up.Close)
+	p := provider.Provider{ID: "fake", Name: "Fake", Key: "k", Models: []string{"m1"}, AsSent: profile}
+	p.Responses = up.URL + "/v1"
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	return &calls
+}
+
+// Two turns a profiled route can't carry, and refuses rather than send on
+// magpie's head or as the client wrote it: a sealed subagent task, which a
+// translation would drop, and /responses/compact, whose only route is the
+// relay's. Both answer before the vendor is asked, and name the wire the
+// route speaks.
+func TestAsSentRouteRefusesASealedTask(t *testing.T) {
+	fresh(t)
+	calls := asSentRouteUpstream(t, provider.AsSentCodex)
+	// the lead's turn was answered by the route's provider, so the task may
+	// go back to it; the wire is what can't carry it
+	usage.Append(usage.Record{Time: time.Now(), Agent: "codex", Provider: "fake", Model: "m1", Status: 200, Session: "lead-1", NativeSession: "lead-1"})
+	rec := codexSubTurn(New(), "fake/m1", "worker-1", "lead-1", sealedTaskFernet)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Fake sends m1 as Codex") || !strings.Contains(rec.Body.String(), "can't carry a sealed subagent task") {
+		t.Errorf("a sealed task on a Codex route: %d %s", rec.Code, rec.Body)
+	}
+	if *calls != 0 {
+		t.Errorf("the vendor was asked %d times", *calls)
+	}
+}
+
+func TestAsSentRouteRefusesUnaryCompact(t *testing.T) {
+	fresh(t)
+	calls := asSentRouteUpstream(t, provider.AsSentCodex)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/v1/responses/compact", strings.NewReader(`{"model":"fake/m1","input":[]}`))
+	New().Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Fake sends m1 as Codex") || !strings.Contains(rec.Body.String(), "whose wire has no compaction route") {
+		t.Errorf("a unary compaction on a Codex route: %d %s", rec.Code, rec.Body)
+	}
+	if *calls != 0 {
+		t.Errorf("the vendor was asked %d times", *calls)
 	}
 }
 
