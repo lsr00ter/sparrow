@@ -112,18 +112,54 @@ It sends repeat health pings every 25 seconds while the connection is silent.
 This keeps idle-sensitive proxy routes open as OpenAI renders the image.
 Other vendors and non-image OpenAI requests retain the standard ping interval.
 
-A provider's `AsSentClient` profile replays the client's own head, body and
-TLS hello only when the client spoke the API the provider is asked on
-(`asSentWanted` in [`as_sent.go`](../../internal/gateway/as_sent.go), with the
-request's protocol set on the tapped head in `serve`): a request translated
-between Chat, Responses and Messages has magpie's body in the upstream's
-shape, so it goes through the normal built path, never the byte pipe. The
-replayed request line joins the provider's base path to the client's without
-repeating an API root both name (`asSentTargetPath`): a base `https://relay/v1`
-and a client's `/v1/chat/completions` reach `/v1/chat/completions`, not
-`/v1/v1/chat/completions`. `TestAsSentWantedIsOnlyTheClientOnItsOwnAPI` and
-`TestAsSentTargetPath` in
-[`as_sent_test.go`](../../internal/gateway/as_sent_test.go).
+A wire profile is the route's, not the request's. `Provider.AsSent` (or one
+model's own in `Provider.AsSentModels`, which stands over it) names the API a
+model's requests go out on (`provider.AsSentProtocol`, `Provider.AsSentFor` in
+[`as_sent.go`](../../internal/provider/as_sent.go)): `claude` is Anthropic's
+Messages API, `codex` is OpenAI's Responses API. It also fixes what every one of
+them carries: the head's lines in their order and case, the body's identity
+fields and the TLS hello. `asSentRouteOf` in
+[`wire_route.go`](../../internal/gateway/wire_route.go) resolves the profile for
+a candidate before its request is read, and `attempt` pins `to` to it for every
+try, so the client's own API — `from` — decides only how the request is read
+and how the reply is written back. A Chat, Responses or Messages request is all
+translated into the route's wire: `TestEveryClientAPIBuildsTheRoutesBody` in
+[`as_sent_matrix_test.go`](../../internal/gateway/as_sent_matrix_test.go) holds
+the one body the three clients build, and `TestAsSentRouteOf` in
+[`as_sent_route_test.go`](../../internal/gateway/as_sent_route_test.go) the
+profile a route resolves to.
+
+Nothing of the client's bytes leaves. `newAsSentTransport` (with `templateFor`,
+`headFor` and `targetFor` in [`as_sent_wire.go`](../../internal/gateway/as_sent_wire.go))
+builds the head and hello from the profile's template — only the target, the
+length and the credential the provider signed are filled in — and the body is magpie's
+build in the profile's API, including identity fields such as Codex's session
+ids, which are stable per provider. The profile also names the paths its client
+calls (`asSentPaths`), so the request line is built whole rather than joined to
+a client's: a base `https://relay/v1` and Claude Code's `/v1/messages` reach
+`/v1/messages`, never `/v1/v1/messages`.
+`TestClaudeHeadIsOnlyClaudes`, `TestCodexHeadIsOnlyCodexs`,
+`TestHeadKeepsTheTemplatesOrder` and `TestTemplateForOnlyTheProfilesBase` in
+[`as_sent_wire_test.go`](../../internal/gateway/as_sent_wire_test.go).
+
+A profiled route has no passthrough to fall back on, and none of the paths that
+send a request as it came applies to it: no relay, no `codexAsSent`, no native
+compaction. Instead the route refuses, with a message naming why, rather than send on magpie's head
+or not at all: a model absent from the profile's API, a missing endpoint, an
+account, a sealed subagent task, and `/responses/compact` (whose only route is
+the relay's) each answer an error (`asSentRouteProblem` in `wire_route.go`; the
+sealed and compact refusals in `attempt`). A search asked on a profiled route
+never hops API either (`translate` in [`gateway.go`](../../internal/gateway/gateway.go)).
+The top-level members a reader does not model are carried into a build for the
+same API, so re-encoding into the client's own API loses nothing
+([`raw_fields.go`](../../internal/gateway/raw_fields.go)).
+
+`AsSentClient` is retired, and so are the `as-sent` and `rewrite` values that
+preceded the profiles: all are still readable, and a provider that holds one
+goes as magpie builds it. There is no byte pipe left to replay a client's own
+request through: `AsSentOn` and `AsSentOff` in
+[`provider.go`](../../internal/provider/provider.go), `AsSentClient` in
+[`as_sent.go`](../../internal/provider/as_sent.go).
 
 ## Routing recipes
 
