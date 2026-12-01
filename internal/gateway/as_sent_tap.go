@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // as-sent tap: a copy of the request head a client sends magpie, as it wrote
@@ -37,6 +39,12 @@ type asSentHead struct {
 	body    []byte
 	seen    int64 // body bytes consumed from the connection
 	over    bool  // body past asSentBodyMax: not kept
+
+	// from is the API the client spoke, set by serve before the request is
+	// routed. The client's own bytes go to a provider speaking that same API
+	// alone (asSentWanted): another API has to be translated, and a
+	// translation is magpie's bytes, not the client's.
+	from provider.Protocol
 }
 
 // whole is whether the whole body arrived and was kept. A request that

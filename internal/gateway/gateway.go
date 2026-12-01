@@ -2897,6 +2897,11 @@ func estimate(req *Request) int {
 // serve routes one parsed-enough request to its provider.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Protocol, body []byte) {
 	start := time.Now()
+	// the API the client spoke, for as-sent: the client's own bytes only go
+	// to a provider asked on that same API (asSentWanted)
+	if h := asSentHeadFrom(r.Context()); h != nil {
+		h.from = from
+	}
 	// magpie's own ask made while serving an agent's request — a search,
 	// an image description, a classifier asked through chat — is held to
 	// the accounts magpie's own requests are set to, not the agent's

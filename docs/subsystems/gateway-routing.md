@@ -112,6 +112,19 @@ It sends repeat health pings every 25 seconds while the connection is silent.
 This keeps idle-sensitive proxy routes open as OpenAI renders the image.
 Other vendors and non-image OpenAI requests retain the standard ping interval.
 
+A provider's `AsSentClient` profile replays the client's own head, body and
+TLS hello only when the client spoke the API the provider is asked on
+(`asSentWanted` in [`as_sent.go`](../../internal/gateway/as_sent.go), with the
+request's protocol set on the tapped head in `serve`): a request translated
+between Chat, Responses and Messages has magpie's body in the upstream's
+shape, so it goes through the normal built path, never the byte pipe. The
+replayed request line joins the provider's base path to the client's without
+repeating an API root both name (`asSentTargetPath`): a base `https://relay/v1`
+and a client's `/v1/chat/completions` reach `/v1/chat/completions`, not
+`/v1/v1/chat/completions`. `TestAsSentWantedIsOnlyTheClientOnItsOwnAPI` and
+`TestAsSentTargetPath` in
+[`as_sent_test.go`](../../internal/gateway/as_sent_test.go).
+
 ## Routing recipes
 
 A routing group's templates (`provider.Templates` in

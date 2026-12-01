@@ -65,10 +65,14 @@ func asSentProfile(p provider.Provider, to provider.Protocol, h *asSentHead) str
 }
 
 // asSentWanted is whether the request goes down the byte pipe, which only
-// the client's own profile does -- and only when the provider names an address
-// of its own to dial (asSentTarget).
+// the client's own profile does -- and only when the client spoke the API the
+// provider is being asked on. A request translated from another API carries
+// magpie's body in the provider's shape, so replaying the client's bytes would
+// send the provider a request in an API it doesn't speak (and the client's
+// /v1/chat/completions path to a Responses or Messages upstream). The provider
+// must also name an address of its own to dial (asSentTarget).
 func asSentWanted(p provider.Provider, to provider.Protocol, h *asSentHead) bool {
-	if asSentProfile(p, to, h) != provider.AsSentClient {
+	if h == nil || h.from != to || asSentProfile(p, to, h) != provider.AsSentClient {
 		return false
 	}
 	_, _, _, ok := asSentTarget(p, to)
@@ -88,13 +92,7 @@ func (s *Server) forwardAsSent(ctx context.Context, p provider.Provider, to prov
 	if err != nil {
 		return nil, err
 	}
-	target := h.target
-	if prefix != "" && strings.HasPrefix(target, "/") {
-		// the provider's base carries a path (a /v1, say) and the client's own
-		// head knows nothing of it: the request line is the base's path, then
-		// the client's
-		target = prefix + target
-	}
+	target := asSentTargetPath(prefix, h.target)
 	if err := writeAsSent(conn, h, asSentHostHeader(host, port), target, body); err != nil {
 		conn.Close()
 		return nil, err
@@ -143,6 +141,46 @@ func asSentTarget(p provider.Provider, to provider.Protocol) (host, port, prefix
 		port = "443"
 	}
 	return u.Hostname(), port, strings.TrimRight(u.EscapedPath(), "/"), true
+}
+
+// asSentTargetPath is the request line's target: the provider's base path,
+// then the client's. The client's path is kept when it already begins with the
+// base's, and the base's tail that names the API root the client also named is
+// not repeated: a provider at https://relay.example/v1 and a client asking
+// /v1/chat/completions is one path, not /v1/v1/chat/completions, and a base
+// https://relay.example/api/v1 takes the client's /v1 root to /api/v1/chat.
+// Segments have to match whole, so a base /v1 and a client's /v1beta stay two
+// paths.
+func asSentTargetPath(prefix, target string) string {
+	if prefix == "" || !strings.HasPrefix(target, "/") {
+		return target
+	}
+	if target == prefix || strings.HasPrefix(target, prefix+"/") {
+		return target
+	}
+	// the longest suffix of the base that is also the start of the client's
+	// path: the API root both name (a /v1, or /openai/v1 against /v1/...)
+	p := strings.Split(strings.TrimPrefix(prefix, "/"), "/")
+	t := strings.Split(strings.TrimPrefix(target, "/"), "/")
+	for n := min(len(p), len(t)); n > 0; n-- {
+		if equalParts(p[len(p)-n:], t[:n]) {
+			if rest := strings.Join(t[n:], "/"); rest != "" {
+				return prefix + "/" + rest
+			}
+			return prefix
+		}
+	}
+	return prefix + target
+}
+
+// equalParts is whether two paths' segments are equal.
+func equalParts(a, b []string) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // asSentHostHeader is the Host line written for host:port: the host alone on

@@ -102,25 +102,64 @@ func TestAsSentProfileNeverTakesAnAccount(t *testing.T) {
 	}
 }
 
-// TestAsSentWantedIsOnlyTheClient pins that the byte pipe is the client's own
-// profile alone: the named ones run inside net/http.
-func TestAsSentWantedIsOnlyTheClient(t *testing.T) {
-	head := &asSentHead{method: "POST", target: "/v1/messages", version: "HTTP/1.1"}
+// TestAsSentWantedIsOnlyTheClientOnItsOwnAPI pins that the byte pipe is the
+// client's own profile alone -- the named ones run inside net/http -- and that
+// it is used only when the client spoke the API the provider is being asked
+// on. A translation carries magpie's body, never the client's.
+func TestAsSentWantedIsOnlyTheClientOnItsOwnAPI(t *testing.T) {
 	for _, c := range []struct {
+		name   string
 		asSent string
+		from   provider.Protocol
 		to     provider.Protocol
 		want   bool
 	}{
-		{provider.AsSentClient, provider.Anthropic, true},
-		{provider.AsSentOn, provider.Anthropic, true},
-		{provider.AsSentClaude, provider.Anthropic, false},
-		{provider.AsSentCodex, provider.Responses, false},
-		{provider.AsSentMagpie, provider.Anthropic, false},
-		{"", provider.Anthropic, false},
+		{name: "client on the client's own API", asSent: provider.AsSentClient, from: provider.Anthropic, to: provider.Anthropic, want: true},
+		{name: "the older on is the client", asSent: provider.AsSentOn, from: provider.Anthropic, to: provider.Anthropic, want: true},
+		{name: "OpenAI client on an Anthropic provider", asSent: provider.AsSentClient, from: provider.Chat, to: provider.Anthropic},
+		{name: "OpenAI client on a Responses provider", asSent: provider.AsSentClient, from: provider.Chat, to: provider.Responses},
+		{name: "Anthropic client on a Chat provider", asSent: provider.AsSentClient, from: provider.Anthropic, to: provider.Chat},
+		{name: "Anthropic client on a Responses provider", asSent: provider.AsSentClient, from: provider.Anthropic, to: provider.Responses},
+		{name: "a client whose protocol is unknown", asSent: provider.AsSentClient, to: provider.Anthropic},
+		{name: "Claude's named profile", asSent: provider.AsSentClaude, from: provider.Anthropic, to: provider.Anthropic},
+		{name: "Codex's named profile", asSent: provider.AsSentCodex, from: provider.Responses, to: provider.Responses},
+		{name: "magpie's own", asSent: provider.AsSentMagpie, from: provider.Anthropic, to: provider.Anthropic},
+		{name: "auto", from: provider.Anthropic, to: provider.Anthropic},
 	} {
-		if got := asSentWanted(asSentRelay(c.asSent), c.to, head); got != c.want {
-			t.Errorf("%q to %s: asSentWanted = %v, want %v", c.asSent, c.to, got, c.want)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			h := &asSentHead{method: "POST", target: "/v1/messages", version: "HTTP/1.1", from: c.from}
+			if got := asSentWanted(asSentRelay(c.asSent), c.to, h); got != c.want {
+				t.Fatalf("asSentWanted = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// TestAsSentTargetPath does not double the API segment both the provider's
+// base and the client's path name: a provider at .../v1 asked /v1/chat/...
+// goes to /v1/chat/..., not /v1/v1/chat/....
+func TestAsSentTargetPath(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		prefix string
+		target string
+		want   string
+	}{
+		{name: "the base has no path", target: "/v1/chat/completions", want: "/v1/chat/completions"},
+		{name: "the client already names the base", prefix: "/v1", target: "/v1/chat/completions", want: "/v1/chat/completions"},
+		{name: "the client names the base alone", prefix: "/v1", target: "/v1", want: "/v1"},
+		{name: "the client's path is under the base", prefix: "/v1", target: "/chat/completions", want: "/v1/chat/completions"},
+		{name: "the client's path is a longer segment", prefix: "/v1", target: "/v1beta/models", want: "/v1/v1beta/models"},
+		{name: "a base of several segments", prefix: "/api/v1", target: "/v1/chat/completions", want: "/api/v1/chat/completions"},
+		{name: "a prefixed base", prefix: "/anthropic/v1", target: "/v1/messages", want: "/anthropic/v1/messages"},
+		{name: "the client names only the base's tail", prefix: "/api/v1", target: "/v1", want: "/api/v1"},
+		{name: "a target that isn't a path", prefix: "/v1", target: "http://relay.example/v1/chat", want: "http://relay.example/v1/chat"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := asSentTargetPath(c.prefix, c.target); got != c.want {
+				t.Fatalf("asSentTargetPath(%q, %q) = %q, want %q", c.prefix, c.target, got, c.want)
+			}
+		})
 	}
 }
 
