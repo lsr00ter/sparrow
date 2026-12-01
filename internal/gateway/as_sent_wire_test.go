@@ -99,10 +99,10 @@ func clientRequest(target string) *http.Request {
 // TestClaudeHeadIsOnlyClaudes: whatever the client sent, the head is the
 // template's, with the credential in the one line the template keeps for it.
 func TestClaudeHeadIsOnlyClaudes(t *testing.T) {
-	tr := &asSentTransport{p: asSentRelay(provider.AsSentClaude), profile: provider.AsSentClaude}
+	tr := &asSentTransport{p: asSentRelay(provider.AsSentClaude)}
 	req := clientRequest("https://relay.example/v1/messages")
 	body := []byte(`{"model":"m1"}`)
-	head := string(tr.headFor(claudeHeadTemplate(), req, body))
+	head := string(tr.headFor(provider.AsSentClaude, claudeHeadTemplate(), req, body))
 
 	// the capture carries eight X-Stainless-* lines of Claude Code's own, so
 	// the guard is the client's values, and the names only the client sends --
@@ -139,11 +139,11 @@ func TestClaudeHeadIsOnlyClaudes(t *testing.T) {
 // TestCodexHeadIsOnlyCodexs is the same guard for Codex, whose head carries
 // the identifiers a relay keys a session on.
 func TestCodexHeadIsOnlyCodexs(t *testing.T) {
-	tr := &asSentTransport{p: asSentRelay(provider.AsSentCodex), profile: provider.AsSentCodex}
+	tr := &asSentTransport{p: asSentRelay(provider.AsSentCodex)}
 	req := clientRequest("https://relay.example/v1/responses")
 	req.Header.Set("X-Codex-Turn-Metadata", `{"installation_id":"11111111-1111-4111-8111-111111111111","session_id":"theirs"}`)
 	body := []byte(`{"model":"m1","store":false}`)
-	head := string(tr.headFor(codexHeadTemplate(), req, body))
+	head := string(tr.headFor(provider.AsSentCodex, codexHeadTemplate(), req, body))
 
 	for _, leaked := range []string{"pi/1.2", "client-session", "client-window", "11111111-1111", "theirs", "127.0.0.1", "41898"} {
 		if strings.Contains(head, leaked) {
@@ -212,8 +212,8 @@ func headValue(head, name string) string {
 // TestHeadKeepsTheTemplatesOrder: the lines go out in the order the template
 // has them, not sorted.
 func TestHeadKeepsTheTemplatesOrder(t *testing.T) {
-	tr := &asSentTransport{p: asSentRelay(provider.AsSentClaude), profile: provider.AsSentClaude}
-	head := string(tr.headFor(claudeHeadTemplate(), clientRequest("https://relay.example/v1/messages"), nil))
+	tr := &asSentTransport{p: asSentRelay(provider.AsSentClaude)}
+	head := string(tr.headFor(provider.AsSentClaude, claudeHeadTemplate(), clientRequest("https://relay.example/v1/messages"), nil))
 	var names []string
 	for i, line := range strings.Split(head, "\r\n") {
 		if i == 0 || line == "" {
@@ -235,7 +235,7 @@ func TestHeadKeepsTheTemplatesOrder(t *testing.T) {
 // TestClaudeTargetAsksForBeta: Claude Code asks Messages with ?beta=true, and
 // a relay that serves it alone reads the bare path as an SDK's request.
 func TestClaudeTargetAsksForBeta(t *testing.T) {
-	tr := &asSentTransport{profile: provider.AsSentClaude}
+	tr := &asSentTransport{}
 	tpl := claudeHeadTemplate()
 	for _, c := range []struct{ in, want string }{
 		{"https://relay.example/v1/messages", "/v1/messages?beta=true"},
@@ -244,7 +244,7 @@ func TestClaudeTargetAsksForBeta(t *testing.T) {
 		{"https://relay.example/v1/messages/count_tokens", "/v1/messages/count_tokens"},
 	} {
 		req := httptest.NewRequest("POST", c.in, nil)
-		if got := tr.targetFor(tpl, req); got != c.want {
+		if got := tr.targetFor(provider.AsSentClaude, tpl, req); got != c.want {
 			t.Errorf("%s: target = %q, want %q", c.in, got, c.want)
 		}
 	}
@@ -254,22 +254,22 @@ func TestClaudeTargetAsksForBeta(t *testing.T) {
 // about goes as magpie sends it.
 func TestTemplateForOnlyTheProfilesBase(t *testing.T) {
 	p := asSentRelay(provider.AsSentClaude)
-	claude := &asSentTransport{p: p, profile: provider.AsSentClaude}
-	if _, ok := claude.templateFor(httptest.NewRequest("POST", "https://relay.example/v1/messages", nil)); !ok {
+	claude := &asSentTransport{p: p}
+	if _, ok := claude.templateFor(provider.AsSentClaude, httptest.NewRequest("POST", "https://relay.example/v1/messages", nil)); !ok {
 		t.Error("a Messages request did not take Claude Code's head")
 	}
-	if _, ok := claude.templateFor(httptest.NewRequest("GET", "https://relay.example/v1/models", nil)); !ok {
+	if _, ok := claude.templateFor(provider.AsSentClaude, httptest.NewRequest("GET", "https://relay.example/v1/models", nil)); !ok {
 		t.Error("the model list did not take Claude Code's head")
 	}
-	if _, ok := claude.templateFor(httptest.NewRequest("POST", "https://other.example/v1/messages", nil)); ok {
+	if _, ok := claude.templateFor(provider.AsSentClaude, httptest.NewRequest("POST", "https://other.example/v1/messages", nil)); ok {
 		t.Error("another host took Claude Code's head")
 	}
 
-	codex := &asSentTransport{p: asSentRelay(provider.AsSentCodex), profile: provider.AsSentCodex}
-	if _, ok := codex.templateFor(httptest.NewRequest("POST", "https://relay.example/v1/responses", nil)); !ok {
+	codex := &asSentTransport{p: asSentRelay(provider.AsSentCodex)}
+	if _, ok := codex.templateFor(provider.AsSentCodex, httptest.NewRequest("POST", "https://relay.example/v1/responses", nil)); !ok {
 		t.Error("a Responses request did not take Codex's head")
 	}
-	if _, ok := codex.templateFor(httptest.NewRequest("POST", "https://relay.example/v1/chat/completions", nil)); ok {
+	if _, ok := codex.templateFor(provider.AsSentCodex, httptest.NewRequest("POST", "https://relay.example/v1/chat/completions", nil)); ok {
 		t.Error("a chat request took Codex's head")
 	}
 }
@@ -296,23 +296,29 @@ func TestAsSentUnder(t *testing.T) {
 	}
 }
 
-// TestNewAsSentTransportOnlyForTheNamedProfiles: magpie's own head, the
-// client's bytes and auto all leave the transport alone.
+// TestNewAsSentTransportOnlyForTheNamedProfiles: magpie's own head, a
+// retired value and auto all leave the transport alone, and a model's own
+// profile installs it just as the provider's does.
 func TestNewAsSentTransportOnlyForTheNamedProfiles(t *testing.T) {
 	for _, c := range []struct {
 		asSent string
+		models map[string]string
 		want   bool
 	}{
-		{provider.AsSentClaude, true},
-		{provider.AsSentCodex, true},
-		{provider.AsSentMagpie, false},
-		{provider.AsSentClient, false},
-		{provider.AsSentOn, false},
-		{provider.AsSentOff, false},
-		{"", false},
+		{asSent: provider.AsSentClaude, want: true},
+		{asSent: provider.AsSentCodex, want: true},
+		{asSent: provider.AsSentMagpie, want: false},
+		{asSent: provider.AsSentClient, want: false},
+		{asSent: provider.AsSentOn, want: false},
+		{asSent: provider.AsSentOff, want: false},
+		{asSent: "", want: false},
+		{asSent: "", models: map[string]string{"m": provider.AsSentCodex}, want: true},
+		{asSent: "", models: map[string]string{"m": provider.AsSentMagpie}, want: false},
 	} {
-		if got := newAsSentTransport(asSentRelay(c.asSent), nil) != nil; got != c.want {
-			t.Errorf("%q: transport = %v, want %v", c.asSent, got, c.want)
+		p := asSentRelay(c.asSent)
+		p.AsSentModels = c.models
+		if got := newAsSentTransport(p, nil) != nil; got != c.want {
+			t.Errorf("%q %v: transport = %v, want %v", c.asSent, c.models, got, c.want)
 		}
 	}
 }
@@ -328,7 +334,7 @@ func TestRoundTripLeavesOtherRequestsAlone(t *testing.T) {
 			Request:    req,
 		}, nil
 	})
-	tr := &asSentTransport{p: asSentRelay(provider.AsSentClaude), profile: provider.AsSentClaude, base: base}
+	tr := &asSentTransport{p: asSentRelay(provider.AsSentClaude), base: base}
 	req := clientRequest("https://other.example/v1/chat/completions")
 	res, err := tr.RoundTrip(req)
 	if err != nil {
