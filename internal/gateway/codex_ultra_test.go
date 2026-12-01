@@ -263,6 +263,10 @@ func TestCopilotUltraSubagentWithWebSearch(t *testing.T) {
 // magpie's search, every turn lost the relay); one whose tools mark an
 // argument "encrypted" is made again unmarked, with the search or without,
 // since Copilot seals that argument and can't open it on the next turn.
+//
+// The witness is a member of an input item: a body magpie built keeps the
+// top-level members it doesn't model (raw_fields.go), so only the relay
+// carries one that stands inside an item.
 func TestCopilotRelayedUnlessAskedToSeal(t *testing.T) {
 	c := copilotSol(t)
 	s := New()
@@ -279,14 +283,19 @@ func TestCopilotRelayedUnlessAskedToSeal(t *testing.T) {
 		{"search and a sealed argument", spawn + `,` + exec + `,{"type":"web_search"}`, false},
 		{"a sealed argument alone", spawn, false},
 	} {
-		code, out := postTo(t, s, "/v1/responses", `{"model":"copilot/gpt-6-luna","stream":true,"input":[{"role":"user","content":"hi"}],"probe":"as sent","tools":[`+tc.tools+`]}`)
+		code, out := postTo(t, s, "/v1/responses", `{"model":"copilot/gpt-6-luna","stream":true,"input":[{"role":"user","content":"hi","probe":"as sent"}],"tools":[`+tc.tools+`]}`)
 		if code != 200 {
 			t.Fatalf("%s: %d %s", tc.name, code, out)
 		}
-		// a field magpie doesn't know goes on only as Codex sent it
+		// a member magpie doesn't model goes on only as Codex sent it
 		body := c.last(t)
 		sent, _ := json.Marshal(body["tools"])
-		relayed := body["probe"] == "as sent"
+		relayed := false
+		if in, ok := body["input"].([]any); ok && len(in) > 0 {
+			if it, ok := in[0].(map[string]any); ok {
+				relayed = it["probe"] == "as sent"
+			}
+		}
 		if relayed != tc.relayed {
 			t.Errorf("%s: relayed %v, tools to Copilot %s", tc.name, relayed, sent)
 		}

@@ -23,13 +23,20 @@ func TestCopilotItemKeepsItsID(t *testing.T) {
 	c.mu.Lock()
 	c.reply = string(reply)
 	c.mu.Unlock()
-	code, out := postTo(t, New(), "/v1/responses", `{"model":"copilot/gpt-6-luna","stream":true,"probe":"as sent",
-		"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"Search for the latest Go release, then run go version."}]}],
+	code, out := postTo(t, New(), "/v1/responses", `{"model":"copilot/gpt-6-luna","stream":true,
+		"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"Search for the latest Go release, then run go version."}],"probe":"as sent"}],
 		"tools":[{"type":"function","name":"exec_command","description":"Runs a command","strict":false,"parameters":{"type":"object","properties":{"cmd":{"type":"string"}},"required":["cmd"]}},{"type":"web_search"}]}`)
 	if code != 200 {
 		t.Fatalf("%d %s", code, out)
 	}
-	if c.last(t)["probe"] != "as sent" {
+	// the item's own member, which only the relay carries (raw_fields.go)
+	relayed := false
+	if in, ok := c.last(t)["input"].([]any); ok && len(in) > 0 {
+		if it, ok := in[0].(map[string]any); ok {
+			relayed = it["probe"] == "as sent"
+		}
+	}
+	if !relayed {
 		t.Fatal("not relayed: the reply under test is Copilot's own")
 	}
 	ids := map[int64]map[string]bool{} // output_index → every id it was given
