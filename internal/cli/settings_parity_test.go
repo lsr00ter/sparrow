@@ -259,6 +259,8 @@ var notYet = map[string]string{
 	"GET /api/agents/cli":                        A,  // api.go
 	"GET /api/agents/install":                    A,  // api.go
 	"GET /api/agents/preview/{id}":               A,  // api.go
+	"GET /api/requests-dump":                     W,  // requestsdump.go: a capture's file, downloaded and deleted by the page
+	"GET /api/requests-dump/info":                W,  // requestsdump.go: its size, for the row that offers it
 	"GET /api/cli":                               A,  // api.go
 	"GET /api/drift":                             A,  // api.go
 	"GET /api/notices":                           W,  // api.go

@@ -7,46 +7,151 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/settings"
 )
 
-// DumpEnv names a file the gateway appends every client request to, as it
-// came: the request line, the headers and the body, before a guard takes a
-// key off the headers or a translator rewrites the body. It is for testing
-// a translation against the bytes a client sends, so it holds clients'
-// keys and prompts and is off unless asked for.
-const DumpEnv = "MAGPIE_DUMP"
+// Capturing raw client requests (Settings › Privacy): while settings'
+// DumpRequests is on, the gateway writes every request to DumpFile as it
+// came — the request line, the headers and the body, before a guard takes
+// a key off the headers or a translator rewrites the body. It is for
+// testing a translation against the bytes a client sends, and for reading
+// a client's fingerprint. The file holds clients' keys and prompts, so it
+// is off unless asked for, and the download that takes it deletes it.
 
-// dumpMu keeps one request's record whole while another is written.
-var dumpMu sync.Mutex
+// dumpName is the file a capture is written to, in magpie's logs folder.
+const dumpName = "client-requests.log"
 
-// dumpRequests is the gateway's front: with DumpEnv set, each request is
-// written to that file whole, then served as before, its body restored.
+// DumpFile is where a capture is written: a file in magpie's logs folder,
+// "" where this computer has none.
+func DumpFile() string {
+	dir := appdir.Logs()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, dumpName)
+}
+
+// dumpSink is the open capture file: opened by a capture's first request,
+// closed when the setting goes off or the file is taken.
+type dumpSink struct {
+	mu sync.Mutex
+	f  *os.File
+}
+
+var dump dumpSink
+
+// dumpRequests is the gateway's front: while a capture is on, each request
+// is written to it whole, then served as before, its body restored.
 func dumpRequests(next http.Handler) http.Handler {
-	name := os.Getenv(DumpEnv)
-	if name == "" {
-		return next
-	}
-	// opened once, so a name that can't be written says so at once rather
-	// than on every request
-	f, err := os.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		log.Printf("dump: %v (requests are not dumped)", err)
-		return next
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		record, err := requestRecord(r)
-		if err != nil {
-			log.Printf("dump: %s %s: %v", r.Method, r.URL.Path, err)
-		} else {
-			dumpMu.Lock()
-			fmt.Fprintf(f, "=== %s from %s\n%s\n\n", time.Now().Format(time.RFC3339Nano), r.RemoteAddr, record)
-			dumpMu.Unlock()
-		}
+		dump.each(r)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// each writes r to the capture, opening it on the capture's first request
+// and closing it once the setting is off. A settings file that can't be
+// read is unknown, and captures nothing: a file of keys and prompts is
+// not written on a guess.
+func (d *dumpSink) each(r *http.Request) {
+	s, err := settings.SharedChecked()
+	if err != nil || !s.DumpRequests {
+		d.close()
+		return
+	}
+	record, err := requestRecord(r)
+	if err != nil {
+		log.Printf("dump: %s %s: %v", r.Method, r.URL.Path, err)
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.f == nil {
+		path := DumpFile()
+		if path == "" {
+			return
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			log.Printf("dump: %v (requests are not dumped)", err)
+			return
+		}
+		// a capture starts a file of its own: what an earlier one left
+		// undownloaded goes
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err != nil {
+			log.Printf("dump: %v (requests are not dumped)", err)
+			return
+		}
+		d.f = f
+	}
+	if _, err := fmt.Fprintf(d.f, "=== %s from %s\n%s\n\n", time.Now().Format(time.RFC3339Nano), r.RemoteAddr, record); err != nil {
+		log.Printf("dump: %v (requests are not dumped)", err)
+		d.closeLocked()
+	}
+}
+
+// close closes the capture's file, if it has one; the next request of a
+// capture opens a new one.
+func (d *dumpSink) close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closeLocked()
+}
+
+// closeLocked is close with d.mu held.
+func (d *dumpSink) closeLocked() {
+	if d.f != nil {
+		_ = d.f.Close()
+		d.f = nil
+	}
+}
+
+// TakeDump stops the capture and hands over the file it wrote, renamed so
+// a request arriving while it is served opens the capture's path anew and
+// leaves this file alone: its path, and how many bytes it holds. The
+// caller deletes it once it is served (gui/requestsdump.go). No capture to
+// take is os.ErrNotExist.
+func TakeDump() (string, int64, error) {
+	dump.mu.Lock()
+	defer dump.mu.Unlock()
+	dump.closeLocked()
+	path := DumpFile()
+	if path == "" {
+		return "", 0, os.ErrNotExist
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "", 0, err
+	}
+	if fi.Size() == 0 {
+		return "", 0, os.ErrNotExist
+	}
+	taken := path + "." + strconv.FormatInt(time.Now().UnixNano(), 10) + ".part"
+	if err := os.Rename(path, taken); err != nil {
+		return "", 0, err
+	}
+	return taken, fi.Size(), nil
+}
+
+// DumpSize is how many bytes the capture holds now, 0 when there is none:
+// what Settings › Privacy says was captured.
+func DumpSize() int64 {
+	path := DumpFile()
+	if path == "" {
+		return 0
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
 }
 
 // requestRecord is one request as a client sent it, its body read and put

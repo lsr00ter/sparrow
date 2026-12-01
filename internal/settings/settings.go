@@ -392,6 +392,16 @@ type Settings struct {
 	// before its oldest calls are removed, in MiB: 0 for 1024. In
 	// settings.json only; this computer's own (KeepOwn).
 	RequestArchiveLocalMB int `json:"requestArchiveLocalMB,omitempty"`
+	// DumpRequests writes every request a client sends magpie to a file on
+	// this computer as it came — the request line, the headers and the
+	// body, before a guard takes a key off the headers — for testing a
+	// translation against the bytes a client sends, or reading a client's
+	// fingerprint (gateway/dumpreq.go). The file holds clients' keys and
+	// prompts, so it is off unless asked for; turning it on starts a file
+	// of its own, and the download that takes it from Settings › Privacy
+	// deletes it. This computer's own (KeepOwn): a capture is written to
+	// the disk it was asked for on.
+	DumpRequests bool `json:"dumpRequests,omitempty"`
 	// GatewayConversations is local, opt-in recording of session traffic.
 	// Only SetGatewayConversations changes it; other saves keep local consent.
 	GatewayConversations bool `json:"gatewayConversations,omitempty"`
@@ -2022,11 +2032,13 @@ func (s Settings) Compact() int {
 // in, the quick panel's shortcut, whether the local masking model is on
 // (it is downloaded on this computer alone), how many Claude Code processes may run (its memory),
 // whether every agent's telemetry is off (in this computer's files),
+// whether raw client requests are captured (a file of this computer's),
 // and what the menu bar or tray shows beside magpie's icon (yoooo on
 // Discord: usage turned off on a Mac came back from a Windows box that
 // shows it; Lullaby: sharing turned on at home came on at work).
 func (s *Settings) KeepOwn(cur Settings) {
 	s.GatewayConversations = cur.GatewayConversations
+	s.DumpRequests = cur.DumpRequests // a capture is written on this computer alone
 	s.SessionReads = cur.SessionReads
 	s.UIFont, s.CodeFont = cur.UIFont, cur.CodeFont
 	s.Window, s.Proxy, s.Port, s.Dock, s.DockWindow, s.Lightweight = cur.Window, cur.Proxy, cur.Port, cur.Dock, cur.DockWindow, cur.Lightweight

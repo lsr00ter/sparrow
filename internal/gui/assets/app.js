@@ -22371,6 +22371,12 @@ function renderRedact(s, keep) {
   // off, the gateway keeps none of it (gateway/request_text.go)
   rowIn(share, t("Show request content"), t("What the last requests said, on the Routing and Gateway pages, kept in memory only. Off, magpie keeps none of it"),
     onOff(!s.hideRequestText, (on) => savePrefs({ ...keep, hideRequestText: !on }))).id = "hideRequestTextRow";
+  // raw client requests, written while the switch is on and deleted by the
+  // download (requestsdump.js, imported when this tab first draws it)
+  const dumpAt = el("span");
+  share.append(dumpAt);
+  const dumpRows = () => dumpAt.isConnected && dumpAt.replaceWith(...window.requestsDumpRow(s, keep));
+  window.requestsDumpRow ? dumpRows() : import("./requestsdump.js").then(dumpRows, () => {});
   rowIn(share, t("Turn off telemetry for all agents"), t("Over each agent's own Telemetry switch, an agent found later too"),
     onOff(s.agentTelemetryOff, (off) => writingPrefs(api("settings/agent-telemetry", { off })).then((ns) => {
       prefs = state.settings = ns;
