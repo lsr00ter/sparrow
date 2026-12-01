@@ -383,16 +383,22 @@ type Provider struct {
 	// fitting, which a backend that isn't OpenAI's needs (#350).
 	CodexAsSent bool `json:"codexAsSent,omitempty"`
 
-	// AsSent has a request go to the vendor as the client wrote it on the
-	// wire: its head's lines in its own order and case, its body byte for
-	// byte but for the machine it names, over its own TLS hello — rather
-	// than the request magpie builds. A relay that serves one client alone
-	// reads the hello and the head as that client's and refuses anything
-	// else (#1758 is the same check on Codex). Empty, the default, sends a
-	// request so only to a relay that serves Claude Code and holds no
-	// account; AsSentOn sends it so to every provider on the client's own
-	// API, and AsSentOff never does.
+	// AsSent has a request go to the vendor as the route's wire: the
+	// profile names the API the model goes out on (Claude Code's Messages,
+	// Codex's Responses) and the head, body identity and TLS hello every
+	// request there carries, whichever API the client sent (#1758 is the
+	// check on Codex). A request in another API is translated into it.
+	// Empty, the default, leaves the wire to the model's own APIs and
+	// magpie's head. AsSentOn and AsSentOff are older values, readable and
+	// no longer offered; AsSentClient is retired and goes as magpie.
 	AsSent string `json:"asSent,omitempty"`
+
+	// AsSentModels is a model's own wire profile, over AsSent's: one
+	// provider whose models live on different APIs (Claude on a Messages
+	// endpoint, GPT on a Responses one) sets each model's profile, and the
+	// rest follow the provider's. A model named here goes out on that
+	// profile's API whatever the provider's other bases say.
+	AsSentModels map[string]string `json:"asSentModels,omitempty"`
 
 	// ImageFilesOff, `image-files=off`, has DeepSeek's own API sent an
 	// agent's inline images inline on every turn. By default each goes up
@@ -2168,13 +2174,25 @@ func normalize(p Provider) Provider {
 			break
 		}
 	}
-	// the wire profile a request goes as (as_sent.go). A profile the provider
-	// cannot carry — one that moved to another API since, or was put in
-	// providers.json by hand on one with no TLS hello — goes as magpie builds
-	// it, never as the client's own bytes: the fallback must not be the one
-	// thing a named profile exists to keep out
-	if !p.TakesAsSentProfile(p.AsSent) {
+	// the wire profile a request goes as (as_sent.go). A profile names its
+	// endpoint, so one this provider has no endpoint for is kept, not
+	// cleared: the gateway refuses a request on it with AsSentProblem's
+	// reason, and the editor shows it, rather than the provider quietly
+	// going as magpie's head when its row says otherwise. The retired
+	// client's-bytes values go as magpie, and are kept readable.
+	if p.AsSent == AsSentOff {
 		p.AsSent = ""
+	}
+	if len(p.AsSentModels) > 0 {
+		for model, profile := range p.AsSentModels {
+			if profile == "" || profile == AsSentOff || !p.TakesAsSentProfile(profile) {
+				delete(p.AsSentModels, model)
+				continue
+			}
+		}
+		if len(p.AsSentModels) == 0 {
+			p.AsSentModels = nil
+		}
 	}
 	p.Gemini = GeminiBase(p.Gemini)
 	p.MediaAPI = MediaAPIOf(p.MediaAPI)
