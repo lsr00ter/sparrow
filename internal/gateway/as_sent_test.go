@@ -16,6 +16,7 @@ func asSentRelay(asSent string) provider.Provider {
 		ID:        "p1",
 		Key:       "provider-key",
 		AsSent:    asSent,
+		Chat:      "https://relay.example/v1",
 		Anthropic: "https://relay.example",
 		Responses: "https://relay.example/v1",
 	}
@@ -115,11 +116,15 @@ func TestAsSentWantedIsOnlyTheClientOnItsOwnAPI(t *testing.T) {
 		want   bool
 	}{
 		{name: "client on the client's own API", asSent: provider.AsSentClient, from: provider.Anthropic, to: provider.Anthropic, want: true},
+		{name: "client on Chat's own API", asSent: provider.AsSentClient, from: provider.Chat, to: provider.Chat, want: true},
+		{name: "client on Responses' own API", asSent: provider.AsSentClient, from: provider.Responses, to: provider.Responses, want: true},
 		{name: "the older on is the client", asSent: provider.AsSentOn, from: provider.Anthropic, to: provider.Anthropic, want: true},
 		{name: "OpenAI client on an Anthropic provider", asSent: provider.AsSentClient, from: provider.Chat, to: provider.Anthropic},
 		{name: "OpenAI client on a Responses provider", asSent: provider.AsSentClient, from: provider.Chat, to: provider.Responses},
 		{name: "Anthropic client on a Chat provider", asSent: provider.AsSentClient, from: provider.Anthropic, to: provider.Chat},
 		{name: "Anthropic client on a Responses provider", asSent: provider.AsSentClient, from: provider.Anthropic, to: provider.Responses},
+		{name: "Responses client on a Chat provider", asSent: provider.AsSentClient, from: provider.Responses, to: provider.Chat},
+		{name: "Responses client on an Anthropic provider", asSent: provider.AsSentClient, from: provider.Responses, to: provider.Anthropic},
 		{name: "a client whose protocol is unknown", asSent: provider.AsSentClient, to: provider.Anthropic},
 		{name: "Claude's named profile", asSent: provider.AsSentClaude, from: provider.Anthropic, to: provider.Anthropic},
 		{name: "Codex's named profile", asSent: provider.AsSentCodex, from: provider.Responses, to: provider.Responses},
