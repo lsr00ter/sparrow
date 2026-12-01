@@ -983,7 +983,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	pruned := make(chan struct{})
 	go func() { defer close(pruned); keepHubPruned(freshCtx) }()
 	defer func() { stopFresh(); <-pruned }()
-	srv := &http.Server{Handler: s.closesWhenHandedOff(s.Front()), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 5 * time.Minute, ConnState: s.unread.note, ConnContext: withAsSentConn}
+	srv := &http.Server{Handler: s.closesWhenHandedOff(s.Front()), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 5 * time.Minute, ConnState: s.unread.note}
 	// what the magpie serving the gateway does, and only it: at once, or
 	// once another magpie on this config folder lets go of it (serving.go:
 	// a Kubernetes rolling update's old pod, draining)
@@ -1110,10 +1110,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		StopHub()
 	}()
 	for {
-		// every connection's head is kept as it arrives, for a request that
-		// goes on as the client wrote it (as_sent_tap.go): the server reads
-		// it off the wire before any handler sees the request
-		err := srv.Serve(asSentListener{ln})
+		err := srv.Serve(ln)
 		// or stopAccepting closed it: what this one took finishes once ctx ends
 		if err == nil || errors.Is(err, http.ErrServerClosed) || s.notAccepting.Load() {
 			s.unread.stop()
@@ -2878,11 +2875,6 @@ func estimate(req *Request) int {
 // serve routes one parsed-enough request to its provider.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Protocol, body []byte) {
 	start := time.Now()
-	// the API the client spoke, for as-sent: the client's own bytes only go
-	// to a provider asked on that same API (asSentWanted)
-	if h := asSentHeadFrom(r.Context()); h != nil {
-		h.from = from
-	}
 	// magpie's own ask made while serving an agent's request — a search,
 	// an image description, a classifier asked through chat — is held to
 	// the accounts magpie's own requests are set to, not the agent's
@@ -6936,17 +6928,6 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 	if p.ImageFilesAt(to) {
 		// which images a try named by file (deepseek_files.go)
 		ctx = context.WithValue(ctx, dsSentKey{}, &dsSent{})
-	}
-	// the request goes on as its client wrote it, before any of the tries
-	// below: each of them re-fits the body, and a byte pipe that re-fits it
-	// is one the vendor reads as another client's (as_sent.go)
-	if h := asSentHeadFrom(ctx); asSentWanted(p, to, h) {
-		// the head is claimed at the top of the chain, so the body may still
-		// be arriving: a pipe that wrote half of one is worse than none, and
-		// this request goes as magpie built it
-		if raw, whole := asSentBodyOf(ctx, h); whole {
-			return s.forwardAsSent(ctx, p, to, h, raw)
-		}
 	}
 	res, err = s.forwardOnce(ctx, p, to, path, body, in)
 	if err != nil {
