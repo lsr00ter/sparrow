@@ -10570,7 +10570,12 @@ var cacheControlField = []byte("cache_control")
 func parseTranslated(from, to provider.Protocol, body []byte, advised bool) (*Request, error) {
 	if from == provider.Anthropic && to == provider.Anthropic && bodyHasBytes(body, cacheControlField) {
 		if req, err := readAdvised(body, true, false, advised); err == nil {
-			return afterParse(from, body, req)
+			req, err = afterParse(from, body, req)
+			if err != nil {
+				return nil, err
+			}
+			keepRawFields(req, from, body)
+			return req, nil
 		}
 	}
 	if advised && from == provider.Anthropic {
@@ -10578,7 +10583,12 @@ func parseTranslated(from, to provider.Protocol, body []byte, advised bool) (*Re
 		if err != nil {
 			return nil, err
 		}
-		return afterParse(from, body, req)
+		req, err = afterParse(from, body, req)
+		if err != nil {
+			return nil, err
+		}
+		keepRawFields(req, from, body)
+		return req, nil
 	}
 	return parseRequest(from, body, false, to == provider.Responses)
 }
