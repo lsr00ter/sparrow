@@ -45,11 +45,13 @@ const providerUsage = `usage:
   magpie provider set <id> k=v…           change a provider's settings, with the same k=v pairs as add;
                                           codex=as-sent sends Codex's Responses requests as Codex sent them
                                           (a relay that checks they are Codex's own), codex=default fits them;
-                                          as-sent=magpie, the default, sends every request as magpie builds it;
-                                          as-sent=claude sends it as Claude Code wrote it, as-sent=codex as Codex did
-                                          (the TLS hello, the headers in their order and case, the body), whichever
-                                          client asked; as-sent=client sends the client's own bytes instead, machine
-                                          it came from and all, so only where that client is the one the relay serves;
+                                          as-sent=claude sends every request to it on Claude Code's Messages wire,
+                                          as-sent=codex on Codex's Responses wire (the TLS hello, the headers in
+                                          their order and case, the body's identity fields), whichever API the
+                                          client spoke; as-sent=magpie, the default, sends as magpie builds it,
+                                          on the API the client spoke. as-sent.<model>=claude|codex|magpie sets
+                                          one model's wire, over the provider's; the client's own bytes are
+                                          retired, and every request goes as its route's wire;
                                           user-agent=agent, the default, sends the User-Agent the agent gave
                                           (pi, opencode…); user-agent=magpie sends magpie's in its place;
                                           compaction=native asks the provider Codex's own compaction and hands
@@ -1171,6 +1173,15 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 	for _, h := range slices.Sorted(maps.Keys(p.Resolve)) {
 		kv("connect", h+muted.Render(" → ")+strings.Join(p.Resolve[h], ", "))
 	}
+	if p.AsSent != "" {
+		kv("as sent", p.AsSent+muted.Render("  every request goes out on its wire"))
+	}
+	for _, m := range slices.Sorted(maps.Keys(p.AsSentModels)) {
+		kv("as sent", m+muted.Render(" → ")+p.AsSentModels[m])
+	}
+	if why := p.AsSentProblem(); why != "" {
+		kv("as sent", amber.Render(why))
+	}
 	if d := p.RefreshInterval(); d > 0 {
 		kv("refresh", "every "+p.RefreshSchedule()+muted.Render("  the gateway fetches its list by itself"))
 	}
@@ -1409,47 +1420,16 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 				return fmt.Errorf("codex=as-sent|default, not %q", v)
 			}
 		case "as-sent":
-			// the one profile every request to it wears: default (magpie's
-			// own head, and what a provider added now gets), magpie, claude,
-			// codex, or client — the client's own bytes, opt-in, for a relay
-			// that reads one client alone and refuses anything magpie built
-			// (Provider.AsSent, provider/as_sent.go)
-			prof := strings.ToLower(strings.TrimSpace(v))
-			if prof == "" {
-				prof = "default"
+			// the wire every request to it goes out on: default (magpie's own
+			// head on the client's API, and what a provider added now gets),
+			// magpie, claude or codex — the last two name their API and the
+			// head, identity and hello every request there carries, whichever
+			// API the client spoke (Provider.AsSent, provider/as_sent.go)
+			prof, err := asSentValue(p, v)
+			if err != nil {
+				return err
 			}
-			switch prof {
-			case "default", "auto":
-				p.AsSent = ""
-			case "magpie", "off", "no", "rewrite":
-				p.AsSent = provider.AsSentMagpie
-			case "claude", "claude-code":
-				if p.Account != nil {
-					return fmt.Errorf("%s signs in with an account of its own, whose login a profile's head would replace", p.Name)
-				}
-				if !p.TakesAsSentProfile(provider.AsSentClaude) {
-					return fmt.Errorf("%s isn't on Anthropic's API over TLS, where Claude Code's profile goes", p.Name)
-				}
-				p.AsSent = provider.AsSentClaude
-			case "codex":
-				if p.Account != nil {
-					return fmt.Errorf("%s signs in with an account of its own, whose login a profile's head would replace", p.Name)
-				}
-				if !p.TakesAsSentProfile(provider.AsSentCodex) {
-					return fmt.Errorf("%s isn't on the Responses API over TLS, where Codex's profile goes", p.Name)
-				}
-				p.AsSent = provider.AsSentCodex
-			case "client", "on", "yes", "as-sent":
-				if p.Account != nil {
-					return fmt.Errorf("%s signs in with an account of its own, whose login the client's own bytes would replace", p.Name)
-				}
-				if !p.TakesAsSentProfile(provider.AsSentClient) {
-					return fmt.Errorf("%s isn't on Anthropic's or the Responses API over TLS, where the client's own bytes go", p.Name)
-				}
-				p.AsSent = provider.AsSentClient
-			default:
-				return fmt.Errorf("as-sent=default|magpie|claude|codex|client, not %q", v)
-			}
+			p.AsSent = prof
 		case "image-files":
 			// off: DeepSeek's own API is sent an agent's images inline on
 			// every turn, not uploaded once and named by file id (#5407)
@@ -1750,6 +1730,14 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 				}
 				continue
 			}
+			if len(k) > len("as-sent.") && strings.EqualFold(k[:len("as-sent.")], "as-sent.") {
+				// as-sent.<model>=claude|codex|magpie|auto sends one model on
+				// its own wire, over the provider's (Provider.AsSentModels)
+				if err := setAsSentModel(p, k[len("as-sent."):], v); err != nil {
+					return err
+				}
+				continue
+			}
 			return fmt.Errorf("unknown field %q\n\n%s", k, providerUsage)
 		}
 	}
@@ -1766,6 +1754,61 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 		}
 		p.Decide = strings.ReplaceAll(p.Decide, provider.WorkspaceID, workspace)
 	}
+	return nil
+}
+
+// asSentValue is the profile name a k=v pair writes, or "" for the
+// provider's own default, and the reason a named one can't be carried.
+func asSentValue(p *provider.Provider, v string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", "default", "auto":
+		return "", nil
+	case "magpie", "off", "no", "rewrite":
+		return provider.AsSentMagpie, nil
+	case "claude", "claude-code":
+		if p.Account != nil {
+			return "", fmt.Errorf("%s signs in with an account of its own, whose login a profile's head would replace", p.Name)
+		}
+		if !p.TakesAsSentProfile(provider.AsSentClaude) {
+			return "", fmt.Errorf("%s isn't on Anthropic's API over TLS, where Claude Code's wire goes", p.Name)
+		}
+		return provider.AsSentClaude, nil
+	case "codex":
+		if p.Account != nil {
+			return "", fmt.Errorf("%s signs in with an account of its own, whose login a profile's head would replace", p.Name)
+		}
+		if !p.TakesAsSentProfile(provider.AsSentCodex) {
+			return "", fmt.Errorf("%s isn't on the Responses API over TLS, where Codex's wire goes", p.Name)
+		}
+		return provider.AsSentCodex, nil
+	case "client", "on", "yes", "as-sent":
+		return "", fmt.Errorf("the client's own bytes are retired: a request goes as its route's wire, so as-sent=magpie|claude|codex")
+	}
+	return "", fmt.Errorf("as-sent=default|magpie|claude|codex, not %q", v)
+}
+
+// setAsSentModel sets one model's wire profile, over the provider's; empty
+// or auto clears it, and magpie pins magpie's own head for that model.
+func setAsSentModel(p *provider.Provider, model, v string) error {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return fmt.Errorf("as-sent.<model>=<profile>: name the model")
+	}
+	prof, err := asSentValue(p, v)
+	if err != nil {
+		return err
+	}
+	if prof == "" {
+		delete(p.AsSentModels, model)
+		if len(p.AsSentModels) == 0 {
+			p.AsSentModels = nil
+		}
+		return nil
+	}
+	if p.AsSentModels == nil {
+		p.AsSentModels = map[string]string{}
+	}
+	p.AsSentModels[model] = prof
 	return nil
 }
 
