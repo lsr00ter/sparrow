@@ -109,7 +109,7 @@ one Settings lists, are turned away (`TestMemoryMCPGuarded`).
 - `magpie tool memory_*` names its folder the same way, and reads an
   answer sent as an event stream, answering a server's roots/list
   (`TestToolMemoryThroughTheGateway`, #6049).
-- Behind the [MCP router](mcp-router.md) the hub passes the caller in the
+- Behind the MCP router the hub passes the caller in the
   call's `_meta` instead (`HubRootsMeta`, `HubClientMeta`;
   `TestMemoryMCPHubMetaNamesTheProject`).
 - Without a folder the server can't name the project, nor the agent without
@@ -179,14 +179,15 @@ has the agent search with `memory_search` when it starts a task and before
 asking again, the tool perhaps listed only through its tool search: Codex,
 Antigravity and agy list a server's tools only when searched for, and
 their agents never searched (af3g453f on X, `TestDigestSaysToSearchAtTheStart`).
-`memory_search` is also marked always loaded ([MCP router](mcp-router.md)).
+`memory_search` is also marked always loaded (MCP router).
 
 The digest changes only when published, so an agent's instructions — and
 the prompt cache built on them — change mid-session only then
 (`TestDigestChangesOnlyWhenPublished`):
 
-- a change the user makes in the GUI publishes at once
-  (`library.PublishMemory(false)` from [internal/gui/memory.go](../../internal/gui/memory.go));
+- a change the user makes publishes at once
+  (`library.PublishMemory(false)`; the Memory tab that made the change went
+  with the minimal build);
 - `KeepLinked`'s loop publishes once a day for what agents saved meanwhile
   (`PublishMemory(true)` → `memory.PublishDue`, which writes nothing while
   memory has never held anything).
@@ -194,11 +195,12 @@ the prompt cache built on them — change mid-session only then
 `Library.memoryDigest` adds the agent's digest (global, its own, and each
 project's under the folders it was seen in) to the instructions of the
 agents ticked under Instructions, unless `Instructions.NoMemory`
-(`TestMemoryDigestInInstructions`). The Memory tab's switch sets it.
+(`TestMemoryDigestInInstructions`), a switch the Memory tab set and this
+build keeps as it was left.
 
 A memory's why goes into its item as `(why: …)`, and counts against the
-budget, unless the user turns "Include reasons in summary" off under the
-Memory tab's Advanced (#7780). `digestNoWhy` in meta.json keeps that, this
+budget, unless `digestNoWhy` is set by "Include reasons in summary" being
+turned off under the Memory tab's Advanced (#7780). `digestNoWhy` in meta.json keeps that, this
 computer's own like the digest itself, and `SetDigestOmitWhy` publishes
 again at once, so the room it frees takes more memories. The why stays in
 the memory, its file and the tab (`TestDigestOmitWhy`,
@@ -206,42 +208,21 @@ the memory, its file and the tab (`TestDigestOmitWhy`,
 
 ### GUI
 
-[internal/gui/memory.go](../../internal/gui/memory.go):
-
-| Route | Does |
-| --- | --- |
-| `GET /api/memory` | `{memories, projects, digest, agents}` |
-| `POST /api/memory` | `{id?, …Input}`: `Edit` with an id, else `Save` as the user's |
-| `POST /api/memory/remove` | `{ids}` |
-| `POST /api/memory/status` | `{ids, status}`: `SetStatus`, in one write, as `Edit` by the user per memory (`TestSetStatusOfSome`, `TestMemoryStatusRouteActsOnSome`) |
-| `POST /api/memory/digest` | `{on}` |
-| `GET /api/memory/stats?days=7\|30` | `memory.Stats`: the day-by-day counts below (`TestMemoryStatsRoute`) |
-
-A reply after a change carries `problem` when publishing the digest
-failed. The tab is in [plugins/library/client.js](../../internal/gui/assets/plugins/library/client.js)
-(`renderMemory`), tested by `internal/gui/tests/library-memory.test.cjs`.
-The search input stays connected while typing or an asynchronous read or
-semantic-ranking reply redraws the tab, so an IME commits its text once
-(`library-memory-ime.test.cjs`; Chromium uses CDP composition commands,
-WebKit checks the composition event lifecycle).
-A memory's row, folded, shows its first line and an ellipsis when more
-follow (`firstLine`, suggestions too); open, it shows every line as written
-(`library-memory-lines.test.cjs`).
-Its Select puts a box on each memory listed: a click picks one, a
-Shift-click the range from the last one clicked, ↑ ↓ move between the
-boxes (Shift picks as it goes), ⌘A / Ctrl+A picks every one shown, Escape
-ends it. The bar under the list keeps (To review), archives (In use) or
-restores (Archived) the ones picked through `/api/memory/status`, and
-deletes them on a second click through `/api/memory/remove`; a search or
-filter unpicks what it hides (RealZeroP27 on X,
-`library-memory-select.test.cjs`).
+This build has no Memory tab. `internal/gui/memory.go` and the Library
+page's `renderMemory` (`plugins/library/client.js`) went with the minimal
+build, and nothing serves the JSON routes they called. Where a section
+below names an `/api/memory…` route, it names one of those; the store, the
+MCP server and the digest in the instructions above, and the distillation
+loop started below, still run.
 
 ### Distillation
 
 `internal/memdistill` reads finished conversations into candidate
 memories. It is off until switched on under Memory → Learn from
-conversations; switched on, it looks back seven days (`Back`) and no
-further (`State.Since`), unless a range is picked.
+conversations, a switch this build doesn't have: a state left on keeps
+distilling, and nothing new can turn it on from the window. Switched on, it
+looks back seven days (`Back`) and no further (`State.Since`), unless a
+range is picked.
 
 - How far back (`State.Days`, `SetRange`): 7, 30, 90 or 365 days, or All
   (`memdistill.All`, -1); 0 is the 7-day default, so a state from before

@@ -1,8 +1,6 @@
 package gui
 
 import (
-	"encoding/json"
-	"net/http"
 	"slices"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -56,31 +54,3 @@ func agentsKeep() map[string]string {
 	return out
 }
 
-func agentsOffAPI(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/agents-off", func(rw http.ResponseWriter, r *http.Request) {
-		rw.Header().Set("Cache-Control", "no-store")
-		writeJSON(rw, agentsOffState())
-	})
-	// ids are turned off for agents, or back on (off false); one an agent
-	// is set to is passed by, as the agent's own list keeps it
-	mux.HandleFunc("POST /api/agents-off", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			IDs []string
-			Off bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		ids := in.IDs
-		if in.Off {
-			keep := agentsKeep()
-			ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return keep[id] != "" })
-		}
-		if err := provider.SetAgentsOff(ids, in.Off); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, agentsOffState())
-	})
-}

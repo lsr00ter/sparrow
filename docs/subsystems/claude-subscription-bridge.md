@@ -227,7 +227,7 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   offered (`--tools ""`). A new session is given `--session-id`;
 - starts Claude Code in a pseudo-terminal of its own (200x50), no tmux,
   and answers what it asks of the terminal. The terminal is
-  [TUI driving](tui-driving.md)'s `tuidrive.Term`, the same for any
+  TUI driving's `tuidrive.Term`, the same for any
   agent; what is Claude Code's own (its screens, the paste, the
   transcript) stays in `internal/claudetui`. On macOS and Linux it is a
   pty in a session of its own (`term_unix.go`). On Windows it is a
@@ -2340,7 +2340,7 @@ skill's SKILL.md as a text block after the Skill call's result, starting
 agent notice (#5403), so the run's model got "Launching skill: …" and
 nothing it said. `withSkillBodies` appends each such body to the result
 of its Skill call (the first that has none yet), or to the result before
-it, and the [skill router](skill-router.md)'s entry and every skill
+it, and the skill router's entry and every skill
 reach the run whole. `TestSkillBodyRealClaudeCode` holds a real Claude
 Code request.
 

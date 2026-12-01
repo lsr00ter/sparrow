@@ -8,11 +8,11 @@ navHides(); // the pages built-in plugins switched off have, from boot.js
 // as it was (molvqingtai, lc on Discord): a page asked for (?view=, a link
 // from the tray or a reload) first, then the one kept; a page gateway mode
 // leaves out, or one there is no longer, gives way to the first page.
-// the pages the window can open on besides the first (Agents)
+// the pages the window can open on besides the first (Providers)
 const OPEN_VIEWS = ["providers", "settings", ...magpie.pages()];
 function keptView() {
   const asked = params.get("view");
-  if (asked === "agents" || OPEN_VIEWS.includes(asked)) return asked;
+  if (OPEN_VIEWS.includes(asked)) return asked;
   let v = "";
   try { v = localStorage.getItem("magpie.lastView") || ""; } catch { /* none kept */ }
   // one gateway mode leaves out, show() makes Providers; one left out of the sidebar isn't reopened

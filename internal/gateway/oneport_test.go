@@ -31,8 +31,7 @@ func TestClientPathCoversHandler(t *testing.T) {
 		}
 		p := strings.NewReplacer("{$}", "", "{id...}", "x", "{call...}", "x", "{id}", "x", "{token}", "x", "{name}", "x", "{agent}", "x", "{ref}", "x", "{path...}", "x").Replace(pat)
 		n++
-		stays := p == "/" || strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/_magpie/") || strings.HasPrefix(p, artifactBlobPath) ||
-			strings.HasPrefix(p, ArtifactPagePath) && strings.Contains(p, "/"+artifactAPIDir)
+		stays := p == "/" || strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/_magpie/")
 		if ClientPath(p) == stays {
 			t.Errorf("%s (%s): ClientPath %v", pat, p, ClientPath(p))
 		}
@@ -83,9 +82,8 @@ func TestLazyCatManifestListsTheClientRoutes(t *testing.T) {
 		}
 		public = append(public, strings.TrimSuffix(p, "/"))
 	}
-	// an artifact's page stays behind the box's sign-in, which the
-	// browser that opens it there has: no agent fetches one
-	want := slices.DeleteFunc(slices.Clone(clientPrefixes), func(p string) bool { return p+"/" == ArtifactPagePath })
+	// every client route is public: the box's sign-in is the only gate
+	want := slices.Clone(clientPrefixes)
 	slices.Sort(public)
 	slices.Sort(want)
 	if !slices.Equal(public, want) {

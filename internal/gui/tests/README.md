@@ -197,7 +197,7 @@ preset, key and models handed to magpie, its name and loaded icon, and that
 the key is not displayed. Only the landing page's automatic external-app
 handoff is suppressed; every resource comes from local site files.
 
-`artifacts-page.test.cjs` checks Work › Artifacts (docs/subsystems/artifacts.md):
+`artifacts-page.test.cjs` checks Work › Artifacts (a page the minimal build no longer has):
 its button after Library's and gone with the Library off, a row per
 artifact newest first naming the agent and, with more than one, its
 versions; a click opens the newest, the menu copies its link, opens an

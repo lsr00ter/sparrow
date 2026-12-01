@@ -34,15 +34,8 @@ var keySurfaceNeither = []string{
 	"GET /v1/magpie/omarchy", "OPTIONS /v1/magpie/omarchy",
 	// the Claude bridge's own helper, by a token of its own, not a key
 	"POST " + claudeMCPPath + "{token}",
-	// artifacts' pages and the Magpie Browser extension
-	"GET " + ArtifactPagePath + "{ref}", "GET " + ArtifactPagePath + "{ref}/{path...}",
-	"POST " + ArtifactPagePath + "{ref}/_api/db", "GET " + ArtifactPagePath + "{ref}/_api/events",
-	"POST " + ArtifactPagePath + "{ref}/_api/publish", "POST " + ArtifactPagePath + "{ref}/_api/meta",
-	"POST " + ArtifactPagePath + "{ref}/_api/upload", "POST " + ArtifactPagePath + "{ref}/_api/assets",
-	"GET " + ArtifactPagePath + "{ref}/_api/shell",
-	"POST " + ArtifactPagePath + "{ref}/_api/files",
-	"GET " + ArtifactPagePath + "{ref}/_api/live",
-	"GET " + artifactBlobPath + "{id}", "GET " + BrowserExtensionPath, "GET " + BrowserStatusPath,
+	// the Magpie Browser extension
+	"GET " + BrowserExtensionPath, "GET " + BrowserStatusPath,
 }
 
 // ifitscolorful on X moved an MCP gateway off magpie: model access and

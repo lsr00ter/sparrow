@@ -85,24 +85,6 @@ func RunSessions(args []string) error {
 	return serveSessions(os.Stdin, os.Stdout, gatewayBase())
 }
 
-// RunArtifacts serves the artifacts MCP server on stdin and stdout until
-// stdin ends.
-func RunArtifacts(args []string) error {
-	if len(args) > 0 {
-		return fmt.Errorf("magpie mcp artifacts takes no arguments")
-	}
-	wd, _ := os.Getwd()
-	return serveArtifacts(os.Stdin, os.Stdout, gatewayBase(), wd)
-}
-
-// serveArtifacts passes each line to the gateway's artifacts server, as
-// serveMemory does. A publish may carry a version's files inline, up to
-// what the gateway takes.
-func serveArtifacts(in io.Reader, out io.Writer, base, wd string) error {
-	b := &bridge{base: base, path: gateway.ArtifactsMCPPath, title: "Magpie Artifacts", client: &http.Client{Timeout: 2 * time.Minute}, out: out, most: 96 << 20}
-	return relay(in, withFolder(b, wd))
-}
-
 // serveSessions passes each line to the gateway's sessions server. A
 // search while the index is first made reads for a few seconds.
 func serveSessions(in io.Reader, out io.Writer, base string) error {

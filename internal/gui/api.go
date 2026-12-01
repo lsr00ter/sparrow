@@ -1479,273 +1479,6 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, out)
 	})
-	// the agents' CLIs: their versions and the newest (#202), as far as
-	// they're known within a moment — the rest are asked on meanwhile, and
-	// pending says to ask again soon
-	// the Agents page's refresh: looks for the agents on this machine again,
-	// the answers kept a while because asking was slow forgotten (#844)
-	mux.HandleFunc("POST /api/agents/rescan", func(rw http.ResponseWriter, r *http.Request) {
-		agent.Rescan()
-		writeJSON(rw, state())
-	})
-	mux.HandleFunc("GET /api/agents/cli", func(rw http.ResponseWriter, r *http.Request) {
-		clis, pending := agent.CLIs(3 * time.Second)
-		writeJSON(rw, map[string]any{"agents": clis, "pending": pending})
-	})
-	// the agents magpie knows that aren't here, with their vendors' install
-	// commands to copy (#727)
-	mux.HandleFunc("GET /api/agents/install", func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, agent.Installs())
-	})
-	// Aside's explicit offline model write. Normal model changes require its runtime.
-	mux.HandleFunc("POST /api/agents/stage/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		var in struct{ Field, Value string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if a.Native == nil || a.Native.Stage == nil {
-			fail(rw, fmt.Errorf("this agent does not support staged model settings"))
-			return
-		}
-		value, err := a.Spell(in.Field, in.Value)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := a.Native.Stage(in.Field, value); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	// updates one the way it was installed; what it is afterwards comes
-	// back with an error too
-	mux.HandleFunc("POST /api/agents/cli/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		c, err := a.UpdateCLI()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, c)
-	})
-	// quits the agent's desktop app and opens it again, so it reads what
-	// magpie wrote: the row's Restart, after the user said yes to it
-	// Claude Desktop's Claude Magpie app on or off (#5671): the app made or
-	// taken away, and a Desktop on magpie moved into its folder or back
-	mux.HandleFunc("POST /api/settings/desktop-isolated", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		home, _ := os.UserHomeDir()
-		if _, err := agent.SetDesktopIsolated(home, in.On); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	// its Code tab's Claude Code on a folder of its own, or back on
-	// ~/.claude (#6459): the app made again with the folder or without
-	mux.HandleFunc("POST /api/settings/desktop-isolated-claude", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		home, _ := os.UserHomeDir()
-		if err := agent.SetDesktopIsolatedClaude(home, in.On); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	// an agent's own telemetry off, or back (agent/telemetry.go)
-	mux.HandleFunc("POST /api/agents/telemetry/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Off bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := a.SetTelemetry(in.Off); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	mux.HandleFunc("POST /api/agents/restart/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-		defer cancel()
-		if err := a.RestartApp(ctx); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	// what disconnecting an agent changes in its files, line by line, for
-	// the dialog asking it (agent.DisconnectPreview); its files when the
-	// preview can't be had
-	mux.HandleFunc("GET /api/agents/preview/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		exe, err := os.Executable()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if a.Native != nil {
-			plan, err := a.Native.Disconnect()
-			if err != nil {
-				writeJSON(rw, map[string]any{"error": err.Error()})
-				return
-			}
-			writeJSON(rw, map[string]any{"changes": plan.Preview(), "revision": plan.Revision(a.ID)})
-			return
-		}
-		changes, err := agent.DisconnectPreview(a, exe)
-		out := map[string]any{"changes": changes}
-		if err != nil {
-			out["error"] = err.Error()
-		}
-		writeJSON(rw, out)
-	})
-	mux.HandleFunc("POST /api/agents/disconnect-offline/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if a.Native == nil || a.Native.ExecuteOffline == nil {
-			fail(rw, fmt.Errorf("this agent does not support offline disconnect"))
-			return
-		}
-		var in struct {
-			Revision string `json:"revision"`
-		}
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		plan, err := a.Native.Disconnect()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if in.Revision == "" || in.Revision != plan.Revision(a.ID) {
-			fail(rw, fmt.Errorf("Disconnect preview changed; preview it again"))
-			return
-		}
-		if err := a.Native.ExecuteOffline(plan); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	mux.HandleFunc("POST /api/agents/{action}/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		var how *agent.Connection
-		switch r.PathValue("action") {
-		case "reapply":
-			err = a.Reapply()
-		case "keep":
-			a.Keep()
-		case "connect":
-			var c agent.Connection
-			c, err = a.ConnectHow()
-			how = &c
-			if err == nil {
-				resumeOnWire(a)
-			}
-		case "disconnect":
-			err = a.Disconnect()
-		default:
-			http.NotFound(rw, r)
-			return
-		}
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		s := state()
-		if a.Notice != nil {
-			s.Notice = a.Notice()
-		}
-		s.Connected = how
-		writeJSON(rw, s)
-	})
-	mux.HandleFunc("POST /api/profile/{action}", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Name, To string }
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		in.Name = strings.TrimSpace(in.Name)
-		in.To = strings.TrimSpace(in.To)
-		var err error
-		var applied profile.Applied
-		switch r.PathValue("action") {
-		case "save":
-			var p profile.Profile
-			if p, err = profile.Snapshot(); err == nil {
-				err = profile.Save(in.Name, p)
-			}
-		case "use":
-			var ps map[string]profile.Profile
-			if ps, err = profile.Load(); err == nil {
-				applied, err = profile.Apply(ps[in.Name])
-			}
-			if applied.Library != nil {
-				lastProblems.Lock()
-				lastProblems.p = applied.Library.Problems
-				lastProblems.Unlock()
-			}
-		case "delete":
-			err = profile.Delete(in.Name)
-		case "rename":
-			err = profile.Rename(in.Name, in.To)
-		default:
-			http.NotFound(rw, r)
-			return
-		}
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		s := state()
-		writeJSON(rw, struct {
-			stateJSON
-			Changed int `json:"changed"`
-			// Library is what bringing the profile's library setup back did
-			Library *library.Result `json:"library,omitempty"`
-		}{s, applied.Changed, applied.Library})
-	})
 	mux.HandleFunc("POST /api/sync", func(rw http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
@@ -1770,7 +1503,6 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	httpsRoutes(mux, w)
 	uninstallRoutes(mux, w)
 	archiveRoutes(mux)
-	libraryRoutes(mux, w)
 	updateRoutes(mux, w)
 	whatsNewRoutes(mux)
 	cliBehindRoutes(mux)
@@ -1784,7 +1516,6 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	}
 	privacyModelRoutes(mux, w)
 	maskingRoutes(mux)
-	artifactRoutes(mux)
 	builtinRoutes(mux)
 	mux.HandleFunc("GET /api/settings", func(rw http.ResponseWriter, r *http.Request) {
 		access.MigrateLegacyLANKeyBestEffort()
@@ -2820,50 +2551,6 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		writeJSON(rw, settingsState())
 	})
 	// the Agents page's order and what it folds away, in magpie's settings
-	mux.HandleFunc("POST /api/agents/arrange", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Order, Hidden, Shown []string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.AgentOrder, s.AgentsHidden, s.AgentsShown = in.Order, in.Hidden, in.Shown
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// an agent whose picks stay on this computer, or go to the others again
-	// (settings' AgentsHere, chenxiang0010 on Discord)
-	mux.HandleFunc("POST /api/agents/here", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Agent string
-			On    bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if in.Agent = strings.TrimSpace(in.Agent); in.Agent == "" {
-			fail(rw, errors.New("no agent"))
-			return
-		}
-		s, err := settings.LoadChecked()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		s.AgentsHere = slices.DeleteFunc(s.AgentsHere, func(x string) bool { return x == in.Agent })
-		if in.On {
-			s.AgentsHere = append(s.AgentsHere, in.Agent)
-		}
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
 	// the Usage page's order of its cards, which the tray panel's Allowances
 	// tab follows, what that tab leaves out, the clients the page's Agents
 	// list leaves out, the allowance cards its Overview leaves out
@@ -3502,8 +3189,6 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		rw.WriteHeader(http.StatusNoContent)
 	})
-	agentModelsAPI(mux)
-	agentsOffAPI(mux)
 	speedsAPI(mux)
 	modelPriceRoutes(mux)
 	devListen(mux)

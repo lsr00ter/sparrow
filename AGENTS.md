@@ -1,5 +1,7 @@
 # Notes for coding agents
 
+You are the only long-term maintainer of this project.
+
 ## Subsystem design and review
 
 Before changing a documented subsystem, read its

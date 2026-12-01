@@ -710,13 +710,13 @@ with them (`Parts.AgentFiles`). Back up by itself doesn't carry them.
   `TestRequestArchiveLocalIsThisComputers`).
 
 A library skill turned off on one computer (`OffHere`, see
-[library](library.md)) stays off there alone: the library part never carries
+library) stays off there alone: the library part never carries
 it, and putting another computer's library keeps it, so the others keep the
 skill on and a sync from them doesn't turn it on here
 (`TestSkillOffHereThroughSync`, two computers through the fake S3).
 
 An MCP server kept to one computer (`Server.Local`, see
-[library](library.md)) is never in the library part, so it never reaches
+library) is never in the library part, so it never reaches
 another computer by sync or backup file. Putting another computer's library
 keeps it, and a server of the same name from there goes to `Library.Away`,
 given to no agent here and carried on unchanged, so neither computer's sync
@@ -724,7 +724,7 @@ removes or replaces the other's (`TestLocalServerThroughSync`, two computers
 through the fake S3; `TestRestoreKeepsLocalServer` for a backup file).
 
 The library part carries the library's subagents (`library.Bundle.Subagents`,
-see [library](library.md)), by sync and backup file alike: the receiving
+see library), by sync and backup file alike: the receiving
 computer writes them into its agents when it puts the library, and records
 what it wrote there itself, so `Applied` never travels and a file the user
 edited stays theirs. A bundle from a magpie before subagents were carried
@@ -740,7 +740,7 @@ with none hashes as before (`TestSyncHooks`, `TestNoHooksHashAsBefore`,
 `TestBackupFileCarriesHooks`).
 
 billion-context's own config, `billion-context.json` (`library.Bundle.Bili`,
-see [library](library.md)), goes in the library part by sync and backup file
+see library), goes in the library part by sync and backup file
 alike: the text as written, comments kept, with magpie's summary recipe at
 the canonical gateway address, put back at this computer's gateway when it
 is written, so two computers on different ports don't trade it back and

@@ -1545,8 +1545,6 @@
       r.append(val);
       return r;
     }
-    const flip = e.tools?.length && !e.off && toolsFlip(e);
-    if (flip) val.append(flip);
     if ((e.isGateway || (mw && !mw.error) || ownOpts) && !e.off && editing?.pkg !== pkg) {
       const o = el("button", "text", t("Options"));
       o.title = e.options ? t("The options it runs with") : t("It runs with no options; its package suggests some");
@@ -1704,7 +1702,6 @@
   // toolsLine is the tools a plugin gives, which magpie's plugin tools MCP
   // server offers every agent: each by the name an agent sees, its
   // description on hover, and the server's address to copy into an agent
-  // and, with its Library server (toolsServer), a switch for every agent
   function toolsLine(tools, e) {
     const d = el("div", "sub pm-mw pm-tools"), sv = e.toolsServer;
     const names = tools.map((x) => x.mcp || x.name).join(t(", "));
@@ -1716,20 +1713,6 @@
     d.append(b);
     return d;
   }
-  // toolsFlip gives a plugin's tools to every agent or hides them, among
-  // the row's buttons (on the tools line it sat a line below them)
-  function toolsFlip(e) {
-    const sv = e.toolsServer;
-    if (!sv || gatewayMode || featuresOff.has("library")) return null;
-    const f = el("button", "text pm-tools-flip", t(sv.on ? "Hide from agents" : "Give to agents"));
-    f.onclick = (ev) => {
-      ev.stopPropagation();
-      f.disabled = true;
-      api("library/servers/plugin-on", { name: sv.plugin, on: !sv.on }).then(refresh, (err) => { f.disabled = false; statusErr(err); });
-    };
-    return f;
-  }
-
   // what a plugin's page may read of magpie's: what its package.json's
   // magpie.permissions declares, each a read with no secret in it
   const READS = { "usage:summary": "your usage totals, by model", "usage:day": "your usage by day, agent and model", "providers:list": "your providers' names" };

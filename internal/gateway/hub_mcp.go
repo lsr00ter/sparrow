@@ -100,9 +100,6 @@ const (
 	// in (HubCaller.Session), to Magpie Browser and to another magpie's
 	// router, which passes it on as its own caller's
 	HubSessionMeta = "magpie/session"
-	// HubBaseMeta is the _meta key a call of Magpie Artifacts carries
-	// HubCaller.Base in, for a caller on another computer
-	HubBaseMeta = "magpie/base"
 )
 
 type hubCallerKey struct{}

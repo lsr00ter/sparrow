@@ -298,13 +298,11 @@ func piDirect(s *Server) []string {
 }
 
 // ownDirect are the tools of magpie's own server s that are declared
-// whole, never behind an agent's tool search: Artifacts' (artifactsDirect)
-// and memory_search, which agents with their tools deferred never called
-// (af3g453f on X: 304 memories in a week, no search).
+// whole, never behind an agent's tool search: memory_search, which agents
+// with their tools deferred never called (af3g453f on X: 304 memories in
+// a week, no search).
 func ownDirect(s *Server) []string {
 	switch serverKey(s) {
-	case artifactsKey:
-		return artifactsDirect
 	case memoryKey:
 		return memoryDirect
 	}

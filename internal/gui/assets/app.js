@@ -471,6 +471,7 @@ function directSaid(a, opt) {
 // reload keeps the rows it has until the new ones are in.
 function renderAgentsLoading() {
   const page = $("#view-agents");
+  if (!page) return; // this build has no Agents page
   page.classList.add("loading");
   page.setAttribute("aria-busy", "true");
   const list = $("#agents");
@@ -498,6 +499,7 @@ function renderAgents() {
   if (agentArranging) { agentRenderPending = true; return; }
   if (unhideCleared()) return; // it renders again with the hiding dropped
   const page = $("#view-agents");
+  if (!page) return; // this build has no Agents page
   page.classList.remove("loading");
   page.removeAttribute("aria-busy");
   const list = $("#agents");
@@ -878,6 +880,7 @@ function renderAgents() {
 // (#467).
 function renderProfiles() {
   const chips = $("#profiles");
+  if (!chips) return; // this build has no Agents page
   if (!state.profiles.some((p) => p.name === profileOpen)) profileOpen = null;
   chips.replaceChildren();
   $(".profiles > .chip-input")?.remove(); // a name field open goes with the list it was for
@@ -4388,7 +4391,9 @@ if (mode === "window") {
 // Discord); a tab picked glides there. Margins count; tabs lay out at once.
 function fit(extra = 0, glide) {
   if (mode !== "panel") return;
-  const body = document.body, v = $("#view-agents"), tab = body.dataset.ptab, f = parseFloat, vs = getComputedStyle(v);
+  const body = document.body, v = $("#view-agents"), tab = body.dataset.ptab, f = parseFloat;
+  if (!v) return; // this build has no panel page
+  const vs = getComputedStyle(v);
   delete body.dataset.ptab;
   const n = { agents: extra, usage: 0, stats: 0, routing: 0 };
   for (const c of v.children) {
@@ -4484,8 +4489,6 @@ async function load(again) {
     // Update all's outcome stays until the agents are read again
     if (cliAll && cliAll.done >= cliAll.n) cliAll = null;
     paintUpdateAll(true);
-    loadCLIs(); // after the rows, never holding them up
-    loadInstalls();
     // the window back on Plugins: what's installed and its sign-ins read
     // again too, quietly and at most every 15 s (plugins.js pluginsBack)
     if (again && view === "plugins") window.pluginsBack?.();
@@ -6098,29 +6101,32 @@ const saveCurrent = $("#save");
 const saveField = () => $(".profiles > .chip-input");
 const closeSave = (input) => {
   input.remove();
-  if (!saveField()) { saveCurrent.textContent = t("＋ Save current"); $(".profiles").classList.remove("naming"); }
+  if (!saveField() && saveCurrent) { saveCurrent.textContent = t("＋ Save current"); $(".profiles")?.classList.remove("naming"); }
 };
-saveCurrent.onmousedown = (e) => { if (saveField()) e.preventDefault(); }; // the field keeps focus
-saveCurrent.onclick = () => {
-  const open = saveField();
-  if (open) {
-    if (open.value.trim()) profileAction("save", open.value.trim());
-    else open.focus(NO_SCROLL);
-    return;
-  }
-  const input = el("input", "chip-input");
-  input.placeholder = t("Profile name");
-  input.onkeydown = (e) => {
-    if (e.key === "Enter" && input.value.trim()) profileAction("save", input.value.trim());
-    else if (e.key === "Escape") closeSave(input);
-    e.stopPropagation();
+// this build has no Profiles list for the button to open
+if (saveCurrent) {
+  saveCurrent.onmousedown = (e) => { if (saveField()) e.preventDefault(); }; // the field keeps focus
+  saveCurrent.onclick = () => {
+    const open = saveField();
+    if (open) {
+      if (open.value.trim()) profileAction("save", open.value.trim());
+      else open.focus(NO_SCROLL);
+      return;
+    }
+    const input = el("input", "chip-input");
+    input.placeholder = t("Profile name");
+    input.onkeydown = (e) => {
+      if (e.key === "Enter" && input.value.trim()) profileAction("save", input.value.trim());
+      else if (e.key === "Escape") closeSave(input);
+      e.stopPropagation();
+    };
+    input.onblur = () => setTimeout(() => closeSave(input), 100);
+    saveCurrent.before(input);
+    $(".profiles").classList.add("naming"); // for the panel's hint: :has() came in Safari 15.4 (#220)
+    saveCurrent.textContent = t("Save");
+    input.focus(NO_SCROLL);
   };
-  input.onblur = () => setTimeout(() => closeSave(input), 100);
-  saveCurrent.before(input);
-  $(".profiles").classList.add("naming"); // for the panel's hint: :has() came in Safari 15.4 (#220)
-  saveCurrent.textContent = t("Save");
-  input.focus(NO_SCROLL);
-};
+}
 
 // ---------- providers view ----------
 //
@@ -17529,18 +17535,21 @@ if (mode === "panel") document.addEventListener("visibilitychange", () => {
 // and latest requests; Profiles opens at the Agents tab's foot.
 const profBtn = $("#profBtn"), profBox = $(".profiles");
 function placeProfiles() {
-  if (!profBox.classList.contains("open")) return;
-  const r = profBtn.getBoundingClientRect(), top = $("#ptabs").getBoundingClientRect().bottom;
+  if (!profBox || !profBox.classList.contains("open")) return;
+  const tabs = $("#ptabs");
+  if (!tabs) return; // this build has no panel tab bar
+  const r = profBtn.getBoundingClientRect(), top = tabs.getBoundingClientRect().bottom;
   profBox.style.bottom = Math.round(innerHeight - r.top + 6) + "px";
   profBox.style.maxHeight = Math.max(120, Math.round(r.top - 6 - top - 4)) + "px";
 }
 function openProfiles() {
+  if (!profBox) return; // this build has no Profiles box
   profBox.classList.add("open");
   profBtn.setAttribute("aria-expanded", "true");
   placeProfiles();
 }
 function closeProfiles() {
-  if (!profBox.classList.contains("open")) return;
+  if (!profBox || !profBox.classList.contains("open")) return;
   disarmProfile();
   closeProfileDetail(); // closed as by hand or by Apply, they open on the chips
   profBox.classList.remove("open");
@@ -17548,8 +17557,7 @@ function closeProfiles() {
   const f = $(".profiles > .chip-input");
   if (f) closeSave(f);
 }
-if (mode === "panel") {
-  profBtn.hidden = false;
+if (mode === "panel" && profBox) {
   document.body.append(profBox); // over the page, not in the list's scroll
   profBtn.onclick = () => profBox.classList.contains("open") ? closeProfiles() : openProfiles();
   document.addEventListener("mousedown", (e) => {
@@ -17562,10 +17570,11 @@ let panelTab = "agents";
 try { panelTab = localStorage.getItem("magpie.panelTab") || "agents"; } catch {}
 function setPanelTab(tab) {
   const tabs = $("#ptabs");
+  if (!tabs) return; // this build has no panel tab bar
   // no usage to show, no tab for it (nor for profiles: they open from the
   // foot), nor for a page a built-in plugin switched off (Routing)
   const b = tabs.querySelector(`[data-ptab="${tab}"]`);
-  if (!b || b.hidden || featureHides(b)) tab = "agents";
+  if (!b || b.hidden || featureHides(b)) tab = tabs.querySelector("button")?.dataset.ptab || tab;
   closeProfiles();
   if (tab !== "usage") panelPeek = "";
   panelTab = tab;
@@ -17682,16 +17691,18 @@ function panelUseFocus(per) {
 
 if (mode === "panel") {
   const tabs = $("#ptabs");
-  tabs.hidden = false;
-  tabs.setAttribute("role", "tablist");
-  for (const b of tabs.querySelectorAll("button")) {
-    b.setAttribute("role", "tab");
-    // Allowances picked is the reader opening them (#1588)
-    b.onclick = () => { setPanelTab(b.dataset.ptab); if (panelTab === "usage") quotasOpened(); };
+  if (tabs) {
+    tabs.hidden = false;
+    tabs.setAttribute("role", "tablist");
+    for (const b of tabs.querySelectorAll("button")) {
+      b.setAttribute("role", "tab");
+      // Allowances picked is the reader opening them (#1588)
+      b.onclick = () => { setPanelTab(b.dataset.ptab); if (panelTab === "usage") quotasOpened(); };
+    }
+    // the bar drawn before the panel has its width: slide's thumbFit puts
+    // the card again, still, once it has one
+    setPanelTab(panelTab);
   }
-  // the bar drawn before the panel has its width: slide's thumbFit puts
-  // the card again, still, once it has one
-  setPanelTab(panelTab);
 }
 
 // The panel's Usage tab: a period's totals, chart and ranking, from the
@@ -23665,7 +23676,7 @@ function offView(v) {
   const gone = (x) => featureHides($(`#nav button[data-view="${x}"]`));
   if (!gone(v)) return v;
   if (v === "groups" && !gone("routing")) return "routing";
-  return gatewayMode || gone("agents") ? "providers" : "agents";
+  return "providers"; // this build's first page
 }
 // a list the sidebar keeps: the pages hidden (navpages.js), the lists folded (navicons.js navFold)
 const navList = (k) => { try { return JSON.parse(localStorage.getItem("magpie.nav" + k) || "[]"); } catch { return []; } };
@@ -24648,14 +24659,6 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { pl
 setInterval(async () => {
   if (document.hidden || !state?.agents || document.querySelector(".pop:not([hidden])")) return;
   readLoads(true);
-  let drift;
-  try { drift = await api("drift"); } catch { return; }
-  let changed = false;
-  for (const a of state.agents) {
-    const d = drift[a.id] || undefined;
-    if (JSON.stringify(d) !== JSON.stringify(a.drift)) { a.drift = d; changed = true; }
-  }
-  if (changed) renderAgents();
 }, 15000);
 // the Usage head says when its sum is empty, which leaves the refresh at
 // the content's edge: a class for app.css, as Safari before 15.4 has no

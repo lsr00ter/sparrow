@@ -2825,7 +2825,7 @@ says so. An agent in WSL or on another computer is given the address it
 reaches magpie at, with its key. Turning the switch off gives every agent
 each server's own entry again. It is guarded as the gateway is: a local
 request, or one with a gateway key, and no other web page
-([MCP router](subsystems/mcp-router.md)).
+(MCP router).
 
 `/v1/magpie/native/<provider>/<path>` reaches a provider's own API
 through magpie, for what the OpenAI shape doesn't carry. `<provider>` is

@@ -297,9 +297,6 @@ func carriedKeys(s agentFile, doc map[string]any, ownRules map[string]bool, home
 				if str, ok := e.(string); ok && ownRules[str] {
 					continue
 				}
-				if str, ok := e.(string); ok && s.agent == "claude" && str == "Artifact" && l.path[1] == "deny" {
-					continue // magpie's, while Magpie Artifacts takes its place
-				}
 				if !plainValue(homeOut(e, home)) {
 					continue
 				}

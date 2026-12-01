@@ -1,8 +1,8 @@
 <div align="center">
 
-<a href="https://usemagpie.ai"><img src="site/public/img/icon-256.png" width="112" alt="magpie"></a>
+<a href="https://usemagpie.ai"><img src="site/public/img/icon-256.png" width="112" alt="sparrow"></a>
 
-# magpie
+# sparrow
 
 ### All your plans, one pool. Any agent.
 
@@ -23,23 +23,16 @@ Thanks to [Kimi](https://usemagpie.ai/go/kimi/readme) for supporting magpie and 
 
 **[Download](https://usemagpie.ai)** &nbsp;·&nbsp; **[Docs](https://usemagpie.ai/docs/start)** &nbsp;·&nbsp; **[Reference](docs/reference.md)** &nbsp;·&nbsp; **[Plugins](https://github.com/magpie-community/plugins)** &nbsp;·&nbsp; **[Discord](https://discord.gg/vGSnD3ZKQF)** &nbsp;·&nbsp; **English** · [简体中文](README.zh-CN.md)
 
-<br>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/public/img/agents-dark.png">
-  <img src="site/public/img/agents-light.png" width="900" alt="magpie's Agents page: Claude Code on Kimi K3, Codex on DeepSeek V4 Pro, Gemini CLI on GLM-5.3, each picked from one list">
-</picture>
-
 </div>
 
 <br>
 
-## Is magpie for you?
+## Is sparrow for you?
 
-Each agent keeps its model in its own file, in its own format, with its own keys and base URLs. A subscription you pay for works in one agent and nowhere else. magpie puts all of that behind one app and one local gateway:
+Each agent keeps its model in its own file, in its own format, with its own keys and base URLs. A subscription you pay for works in one agent and nowhere else. sparrow puts all of that behind one app and one local gateway:
 
 - **Pool every plan you pay for**: the Claude, ChatGPT, Copilot, Gemini or Grok plan you're signed in to, a coding plan sold as a key (GLM, Kimi Code, Volcengine, Bailian, StepFun), pay-as-you-go keys and local models. Every agent can use every one of them.
-- **Pick any model for any agent** from one list. magpie edits the one key that matters in the agent's own config.
+- **Pick any model for any agent** from one list. sparrow edits the one key that matters in the agent's own config.
 - **Keep going when a quota runs out**: a provider's next account takes over, and a routing group moves on to another model or provider, so the agent never sees the error. With one account and no group there is nothing to move to, and the error reaches the agent.
 - **Keep your secrets off the vendor's servers**: once you turn masking on in **Settings → Privacy** (it's off by default), keys, passwords and emails in a prompt are masked on your computer before the request leaves it, and put back in the reply.
 
@@ -49,6 +42,8 @@ Runs on macOS, Windows and Linux (menu bar app, window, TUI, web UI and CLI), in
 
 ## Quick start
 
+sparrow's app, command and settings folder keep the name `magpie`: the commands below are `magpie …`, and settings live in `~/.config/magpie`.
+
 **1 · Install.** Download the app from **[usemagpie.ai](https://usemagpie.ai)**, or run:
 
 ```sh
@@ -57,9 +52,9 @@ curl -fsSL https://usemagpie.ai/install.sh | sh
 
 <sub>Mac builds are signed and notarised, every release file carries a GitHub Actions build attestation (`gh attestation verify <file> -R yetone/magpie-releases`), and every build updates itself. On Linux the script installs the desktop app, and on a desktop without WebKitGTK 4.1 installs it first with your package manager (sudo asks for your password); with no desktop, or no terminal to ask at, it installs the terminal build and says which package to add. `--gui` or `--tui` chooses. Behind a firewall, use `--proxy` or `--mirror`. With Nix, `nix profile install github:yetone/magpie-releases` (`#magpie-cli` for the terminal build; Linux and Apple silicon Macs, updated with each release). Or `go install github.com/yetone/magpie@latest`, or the [Docker image](https://usemagpie.ai/docs/docker). Remove magpie with `curl -fsSL https://usemagpie.ai/install.sh | sh -s -- --uninstall`: it puts your agents back as they were, then takes off what the script installed (with magpie deleted already, it downloads one to put them back); your settings in `~/.config/magpie` stay unless you add `--purge`.</sub>
 
-**2 · Add a provider.** Open magpie and go to **Providers → Add provider**. Pick a preset and paste a key, or sign in with a subscription.
+**2 · Add a provider.** Open sparrow and go to **Providers → Add provider**. Pick a preset and paste a key, or sign in with a subscription.
 
-**3 · Pick a model** for each agent on the **Agents** page. Start a new session and it's on the new model.
+**3 · Pick a model** for each agent. This build has no Agents page: set it with `magpie <agent> <provider/model>`, or save and switch a profile. Start a new session and it's on the new model.
 
 Or do it all from the terminal:
 
@@ -76,7 +71,7 @@ magpie tool generate_image "a magpie, watercolour" -o hero.png   # magpie's imag
 magpie tui                                      # the whole thing, in a terminal
 ```
 
-magpie finds the subscriptions your agents are signed in to by reading their sign-ins (Claude Code's and Codex's files, the Keychain). To keep it from reading them, turn off Settings → Privacy → *Subscription accounts*, or run `magpie accounts discovery off` (`on` turns it back on). `MAGPIE_NO_ACCOUNTS=1` turns it off for one run without changing the saved setting. API-key providers work either way.
+sparrow finds the subscriptions your agents are signed in to by reading their sign-ins (Claude Code's and Codex's files, the Keychain). To keep it from reading them, turn off Settings → Privacy → *Subscription accounts*, or run `magpie accounts discovery off` (`on` turns it back on). `MAGPIE_NO_ACCOUNTS=1` turns it off for one run without changing the saved setting. API-key providers work either way.
 
 ## Supported agents
 
@@ -88,7 +83,7 @@ Claude Code · Claude Desktop · Claude Science · Codex · Gemini CLI · Antigr
 </td></tr>
 </table>
 
-magpie shows only the agents installed on your machine; setup notes for some of them are in the [reference](docs/reference.md#notes-on-some-agents). Anything else that takes a base URL can use the gateway too:
+sparrow wires the agents installed on your machine; setup notes for some of them are in the [reference](docs/reference.md#notes-on-some-agents). Anything else that takes a base URL can use the gateway too:
 
 ```sh
 export OPENAI_BASE_URL=http://127.0.0.1:3425/v1     OPENAI_API_KEY=magpie
@@ -102,28 +97,63 @@ The gateway at `127.0.0.1:3425` speaks OpenAI Chat, OpenAI Responses, Anthropic 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/img/architecture-dark.svg">
-  <img src="site/public/img/architecture.svg" alt="How magpie fits together: your agents send requests to the magpie gateway at 127.0.0.1:3425, which routes them through routing groups and plugins to your API keys, subscriptions and local models.">
+  <img src="site/public/img/architecture.svg" alt="How sparrow fits together: your agents send requests to the sparrow gateway at 127.0.0.1:3425, which routes them through routing groups and plugins to your API keys, subscriptions and local models.">
 </picture>
+
+How a request moves, end to end:
+
+```mermaid
+flowchart LR
+  subgraph clients["Agents and apps"]
+    A["Claude Code · Codex · Gemini CLI<br/>and the other agents"]
+    B["Any OpenAI, Anthropic or Gemini client<br/>on a base URL"]
+    C["MCP clients<br/>/mcp/…"]
+  end
+
+  subgraph app["sparrow on this computer"]
+    UI["Window · menu bar panel<br/>TUI · CLI · web UI"]
+    CFG["Agent configs<br/>base URL · key · model"]
+    GW["Gateway — 127.0.0.1:3425<br/>Chat · Responses · Messages · Gemini<br/>translation, streaming, tool calls"]
+    RT["Routing<br/>model lookup · routing groups<br/>fallback across keys and accounts"]
+    CAT["Catalog<br/>providers · keys · accounts · models"]
+    USE["Usage<br/>requests · tokens · cost"]
+  end
+
+  subgraph up["Upstreams"]
+    S["Subscription accounts<br/>Claude · ChatGPT · Copilot · Gemini"]
+    K["API keys and relays"]
+    L["Local models<br/>Ollama · LM Studio"]
+    P["Providers served by plugins"]
+  end
+
+  UI --> CFG
+  UI --> CAT
+  CFG -->|what each agent calls| A
+  A -->|requests| GW
+  B --> GW
+  C --> GW
+  GW --> RT
+  RT --> CAT
+  CAT --> S
+  CAT --> K
+  CAT --> L
+  CAT --> P
+  GW --> USE
+```
 
 
 ## What it does
 
 ### Any model, any agent
 
-Click a value and a searchable list opens: every model of every provider you added, as `provider/model`. The agent's config is rewritten atomically, and its comments, order and formatting stay as they were. **Profiles** save every agent's setup under one name ("Budget", "Focus") and switch them all back in one move. Each agent can also have its own short list of models; a profile keeps that list too.
+Every model of every provider you added is one catalog, as `provider/model`: a model released this morning is there on the next refresh, with its names and reasoning levels filled in from [models.dev](https://models.dev). An agent is put on one with `magpie <agent> <provider/model>` (or `group/<name>`), the agent's config rewritten atomically, its comments, order and formatting kept as they were. **Profiles** save every agent's setup under one name ("Budget", "Focus") and switch them all back in one move (`magpie save`, `magpie use`).
 
 <table>
 <tr>
-<td width="50%">
+<td width="100%">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/img/panel-dark.png">
   <img src="site/public/img/panel-light.png" alt="The menu bar panel">
-</picture>
-</td>
-<td width="50%">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/public/img/picker-dark.png">
-  <img src="site/public/img/picker-light.png" alt="The model picker">
 </picture>
 </td>
 </tr>
@@ -131,11 +161,11 @@ Click a value and a searchable list opens: every model of every provider you add
 
 ### Privacy masking
 
-Agents put what they read into the prompt: an `.env`, a config file, a log with a token in it. With masking on, magpie swaps those values for placeholders on your computer before a request leaves it, and swaps them back in the reply. Your agent and your files keep the real values; the vendor never sees them.
+Agents put what they read into the prompt: an `.env`, a config file, a log with a token in it. With masking on, sparrow swaps those values for placeholders on your computer before a request leaves it, and swaps them back in the reply. Your agent and your files keep the real values; the vendor never sees them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/img/masking-dark.png">
-  <img src="site/public/img/masking-light.png" width="900" alt="Insights › Masking: 5,812 values kept from vendors in 7 days, flowing from Claude Code and Codex through magpie to OpenAI, Kimi and DeepSeek, and each request's masked values">
+  <img src="site/public/img/masking-light.png" width="900" alt="Insights › Masking: 5,812 values kept from vendors in 7 days, flowing from Claude Code and Codex through sparrow to OpenAI, Kimi and DeepSeek, and each request's masked values">
 </picture>
 
 | | |
@@ -151,7 +181,7 @@ The cost: the model sees `{{API_KEY_…}}`, not the key, so a task about the val
 
 ### Providers
 
-Pick a preset, paste a key. Model lists come from the vendor, with names and reasoning levels filled in from [models.dev](https://models.dev), so a model released this morning is in your picker on the next refresh.
+Pick a preset, paste a key. Model lists come from the vendor, with names and reasoning levels filled in from [models.dev](https://models.dev), so a model released this morning is in the catalog on the next refresh.
 
 > **Presets include** Anthropic · OpenAI · Google Gemini · Google Vertex AI · Amazon Bedrock (runtime and Mantle) · DeepSeek · Kimi · Zhipu GLM · MiniMax · StepFun · LongCat · Qwen · Baidu Qianfan · Tencent Cloud · Huawei Cloud MaaS · Volcengine Ark · Mistral · Voyage AI · Groq · Nous Portal · xAI · OpenRouter · Vercel AI Gateway · GMI Cloud · Nebius Token Factory · Together · Fireworks · Fireworks Nexus · SiliconFlow · NVIDIA NIM · ModelScope · Ollama · LM Studio … and any OpenAI- or Anthropic-compatible URL.
 
@@ -164,7 +194,7 @@ Pick a preset, paste a key. Model lists come from the vendor, with names and rea
 
 ### Subscriptions
 
-An agent you're signed in to is a subscription with models behind it, so magpie offers it as a provider to every other agent. Add several accounts per subscription and magpie fails over between them.
+An agent you're signed in to is a subscription with models behind it, so sparrow offers it as a provider to every other agent. Add several accounts per subscription and sparrow fails over between them.
 
 - **Claude**: drives the real local `claude` binary and bridges your agent's tools over MCP
 - **Codex / ChatGPT**: your ChatGPT plan's models, in every other agent
@@ -189,7 +219,7 @@ A conversation **stays with the account that answered it** while the vendor's pr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/img/routing-dark.png">
-  <img width="760" src="site/public/img/routing-light.png" alt="The Routing view: four agents through magpie to seven providers, live">
+  <img width="760" src="site/public/img/routing-light.png" alt="The Routing view: four agents through sparrow to seven providers, live">
 </picture>
 
 <table>
@@ -275,10 +305,8 @@ Find them under Plugins › Discover › Gateway middleware. See [Gateway middle
 
 ### Also
 
-- **Library**: write instructions, MCP servers, skills and subagents once; magpie writes them into each agent's files in its format, and removes only what it wrote.
-- **Web search for any model**: a model that can't search gets magpie's search: a provider that can, or search APIs (Tavily, Brave, Exa, Firecrawl, You.com, DeepSeek, Doubao Search on Volcengine, Yuanbao Search on Tencent Cloud, TinyFish, SearXNG), asked in the order you drag them into, each one able to be switched off without losing its key. An API can hold several keys: searches take turns over them (or use them in order with `pick=order`), a key refused lately is asked last, and Tavily keys show what each has used of its limit, in Settings and in `magpie search`. Any agent can mount the same search as an MCP server, with a `web_search` tool and a `web_fetch` tool that reads a page by its URL.
+- **Web search for any model**: a model that can't search gets sparrow's search: a provider that can, or search APIs (Tavily, Brave, Exa, Firecrawl, You.com, DeepSeek, Doubao Search on Volcengine, Yuanbao Search on Tencent Cloud, TinyFish, SearXNG), asked in the order you drag them into, each one able to be switched off without losing its key. An API can hold several keys: searches take turns over them (or use them in order with `pick=order`), a key refused lately is asked last, and Tavily keys show what each has used of its limit, in Settings and in `magpie search`. Any agent can mount the same search as an MCP server, with a `web_search` tool and a `web_fetch` tool that reads a page by its URL.
 - **Images and video**: an image tool for any agent over MCP, with the model you choose, and videos with a Grok subscription or a MiniMax API key (MiniMax H3).
-- **Agents kept current**: the Agents page shows each CLI's version, updates it the way it was installed, and gives the commands for the ones you don't have.
 - **WSL**: on Windows, agents inside WSL distros are wired too, and their sessions counted.
 - **Keep awake**, light and dark, and your theme's look on [Omarchy](https://omarchy.org).
 
@@ -296,7 +324,7 @@ Find them under Plugins › Discover › Gateway middleware. See [Gateway middle
 
 ## Privacy
 
-Your prompts, replies, keys and accounts go only to the providers you use, and with [privacy masking](#privacy-masking) on, the secrets in them don't go even there. Once a day a released magpie tells us it is in use: a random id, its version and system, and which agents, providers and models it is used with, by magpie's own ids (a provider you added yourself is only `custom`), which of the plugins Discover lists are installed and which of the Library market’s MCP servers you use, by their market ids, and which routing groups shared on usemagpie.ai you imported, by their share ids, so they can show how many use each one, and for each partner listed first in the add sheet or the Plugins page, how many times a day it was shown, opened and added, and how many times the Plugins page was opened (counts only). No names, URLs, accounts, keys, prompts or usage. Turn part or all of it off in **Settings → Privacy**, or with `DO_NOT_TRACK=1`. A partner's website and key links go through `usemagpie.ai/go/…`, which counts the click, and usemagpie.ai counts fetches of the partner list; the server sees these whatever the settings, and keeps no id or address. Icons named by a plugin, an import link or the library are fetched through `usemagpie.ai/api/icon`, so their hosts see Cloudflare's address, not yours; the server only passes the picture on, and counts and keeps nothing. An artifact or routing group you share goes to usemagpie.ai, with each version after, until you stop sharing it; a shared group names a provider you added yourself only `custom`, and carries no key. The [Privacy page](https://usemagpie.ai/docs/privacy) lists everything magpie sends by itself, with an example and every switch; the [reference](docs/reference.md#counting-users) has the rules.
+Your prompts, replies, keys and accounts go only to the providers you use, and with [privacy masking](#privacy-masking) on, the secrets in them don't go even there. Once a day a released sparrow tells us it is in use: a random id, its version and system, and which agents, providers and models it is used with, by sparrow's own ids (a provider you added yourself is only `custom`), which of the plugins Discover lists are installed, and which routing groups shared on usemagpie.ai you imported, by their share ids, so they can show how many use each one, and for each partner listed first in the add sheet or the Plugins page, how many times a day it was shown, opened and added, and how many times the Plugins page was opened (counts only). No names, URLs, accounts, keys, prompts or usage. Turn part or all of it off in **Settings → Privacy**, or with `DO_NOT_TRACK=1`. A partner's website and key links go through `usemagpie.ai/go/…`, which counts the click, and usemagpie.ai counts fetches of the partner list; the server sees these whatever the settings, and keeps no id or address. Icons named by a plugin or an import link are fetched through `usemagpie.ai/api/icon`, so their hosts see Cloudflare's address, not yours; the server only passes the picture on, and counts and keeps nothing. A routing group you share goes to usemagpie.ai, with each version after, until you stop sharing it; it names a provider you added yourself only `custom`, and carries no key. The [Privacy page](https://usemagpie.ai/docs/privacy) lists everything sparrow sends by itself, with an example and every switch; the [reference](docs/reference.md#counting-users) has the rules.
 
 ## Community
 
@@ -304,7 +332,7 @@ Questions, ideas, or a model that won't show up? Tell us on **[Discord](https://
 
 **This repository doesn't take pull requests.** Only maintainers can open them. If you'd like a fix or a feature, describe it on Discord and we'll build it.
 
-If magpie saved you from editing one more config file, **a ⭐ helps others find it.**
+If sparrow saved you from editing one more config file, **a ⭐ helps others find it.**
 
 <a href="https://star-history.com/#yetone/magpie&Date">
   <picture>
@@ -317,4 +345,4 @@ If magpie saved you from editing one more config file, **a ⭐ helps others find
 
 [MIT](LICENSE)
 
-magpie is not affiliated with [Apache Magpie](https://magpie.apache.org) or the [Apache Software Foundation](https://apache.org).
+sparrow is not affiliated with [Apache Magpie](https://magpie.apache.org) or the [Apache Software Foundation](https://apache.org).
