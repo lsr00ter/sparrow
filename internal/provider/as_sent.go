@@ -66,6 +66,20 @@ func AsSentProtocol(profile string) Protocol {
 	return ""
 }
 
+// HasAsSentProfile is whether any route of this provider goes out as a
+// profile: its own, or a model's own.
+func (p Provider) HasAsSentProfile() bool {
+	if AsSentProtocol(p.AsSent) != "" {
+		return true
+	}
+	for _, profile := range p.AsSentModels {
+		if AsSentProtocol(profile) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // TakesAsSent is whether a request to the provider may go as its client
 // wrote it on the wire: the provider must speak one of the two APIs magpie
 // holds the client's own hello for (gateway's as_sent_tls.go) over TLS —

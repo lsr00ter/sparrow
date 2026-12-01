@@ -6622,11 +6622,22 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		r, model = r.WithContext(ctx), m
 		noteMember(w, r, p, model)
 	}
+	// the wire the model goes out on is its route's, decided here and not by
+	// the client: a profiled route speaks one API, whoever sent the request,
+	// and a request in another API is translated into it (wire_route.go)
+	routeTo, routeProfile := asSentRouteOf(p, model)
+	if routeProfile != "" {
+		if problem := asSentRouteProblem(p, model, routeTo, routeProfile); problem != "" {
+			return writeError(w, from, http.StatusBadGateway, problem), problem
+		}
+		r = r.WithContext(withAsSentRoute(r.Context(), routeProfile))
+	}
 	// a backend that only streams gets a non-streaming request translated
 	// (the provider is always streamed on that path) rather than relayed,
 	// except a plugin's on Responses, which is relayed streamed and given
-	// back whole (gathers)
-	relayable := slices.Contains(s.usable(p, model), from) && (p.Account == nil || !p.Account.Stream || streamOf(body) || gathers(p, from, body))
+	// back whole (gathers). A route with a wire profile is never relayed: a
+	// relay is the client's own body, and this route's body is its wire's.
+	relayable := routeProfile == "" && slices.Contains(s.usable(p, model), from) && (p.Account == nil || !p.Account.Stream || streamOf(body) || gathers(p, from, body))
 	relay := relayable
 	// a subagent's task its lead sealed (#1109) is lost by a translation,
 	// as a native compaction is (#1099): responsesParts reads an
@@ -6635,6 +6646,13 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	// leaves a sealed task with who can open it, as it came, or the request
 	// fails saying so
 	sealed := from == provider.Responses && hasSealedAgentMessage(body)
+	if sealed && routeProfile != "" {
+		// only the server that sealed it opens it, and a translation
+		// would drop the task: the route speaks its own wire, so there is
+		// no relay left to carry the sealed body as it came
+		msg := fmt.Sprintf("%s sends %s as %s, which can't carry a sealed subagent task", p.Name, model, asSentAgentName(routeProfile))
+		return writeError(w, from, 400, msg), msg
+	}
 	// a Claude model is asked on Messages whatever API the client spoke,
 	// for the cache breakpoints the translation adds: OpenCode speaks Chat
 	// for every model, and a relay drops cache_control on Chat, so every
@@ -6704,12 +6722,19 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	}
 	// Codex's compaction trigger, or a compaction sealed where native
 	// compaction is on, goes as it came: a translation would leave it out
-	// (#1099)
-	keep := s.keepsCompaction(from, p, model, body)
+	// (#1099). On a profiled route there is no relay for it to go as it
+	// came on: the trigger is a turn like any other, and /responses/compact
+	// is refused below rather than sent on codex's wire with the field only
+	// that relay reads
+	keep := routeProfile == "" && s.keepsCompaction(from, p, model, body)
 	// /responses/compact goes as it came to a provider that has the
 	// route, or as Codex's trigger to an account that carries it
 	// (responses_compact.go)
 	compact := from == provider.Responses && unaryCompact(r)
+	if compact && routeProfile != "" {
+		msg := fmt.Sprintf("%s sends %s as %s, whose wire has no compaction route", p.Name, model, asSentAgentName(routeProfile))
+		return writeError(w, from, 400, msg), msg
+	}
 	if compact {
 		keep, relayable = true, s.compactsUnary(p, model)
 		relay = relayable
@@ -6789,16 +6814,24 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		}
 		return writeError(w, from, 400, msg), msg
 	}
-	to := s.usable(p, model)
-	if len(to) == 0 {
-		// every API turned the model away: the one the user picked for it
-		// is asked again, not the first the provider has a URL for, which
-		// they said it isn't asked on (01huadalang: picked for Responses,
-		// sent as chat after one refusal there)
-		if proto, ok := p.ModelAPI(model); ok {
-			to = []provider.Protocol{proto}
-		} else {
-			to = p.Speaks()
+	var to []provider.Protocol
+	if routeProfile != "" {
+		// the route's API, and only it: a model the provider's catalog
+		// doesn't serve on this one is a refusal above, not a reason to go
+		// out on another API in the profile's head
+		to = []provider.Protocol{routeTo}
+	} else {
+		to = s.usable(p, model)
+		if len(to) == 0 {
+			// every API turned the model away: the one the user picked for it
+			// is asked again, not the first the provider has a URL for, which
+			// they said it isn't asked on (01huadalang: picked for Responses,
+			// sent as chat after one refusal there)
+			if proto, ok := p.ModelAPI(model); ok {
+				to = []provider.Protocol{proto}
+			} else {
+				to = p.Speaks()
+			}
 		}
 	}
 	if len(to) == 0 {
@@ -10587,12 +10620,14 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 	if request.Advisor != "" {
 		request.Advisor = advisorNamed(r, request.Advisor)
 	}
-	if request.WebSearch {
+	if request.WebSearch && asSentRouteProfile(r.Context(), p) == "" {
 		// an API on which the provider searches by itself comes first;
 		// without one, its model is given magpie's search. A searcher
 		// asked for another model goes there too: on its first API
 		// (DeepSeek's Chat) it had no search tool and answered from
-		// nothing (#669)
+		// nothing (#669). A route with a wire profile stays on its own
+		// API: the search it can offer is that API's, and hopping to
+		// another would send the profile's head where it can't speak
 		for _, t := range s.usable(p, model) {
 			if searchesFor(p, t, model, request) && !magpieSearches(r.Context(), p) {
 				if from == provider.Responses && (to == provider.Responses) != (t == provider.Responses) {

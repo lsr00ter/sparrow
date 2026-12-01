@@ -93,21 +93,24 @@ func codexHeadTemplate() *headTemplate {
 	return codexHead
 }
 
-// asSentTransport sends a provider's requests in its profile's own shape.
+// asSentTransport sends a provider's requests in its route's own shape.
+//
+// The profile is read per request, from the route the gateway put on its
+// context (wire_route.go): one provider may send some models as Claude Code
+// and others as Codex (Provider.AsSentModels), and a request that names no
+// route — a model list, a balance — goes as the provider's own profile.
 type asSentTransport struct {
-	p       provider.Provider
-	profile string
-	base    http.RoundTripper
+	p    provider.Provider
+	base http.RoundTripper
 }
 
-// newAsSentTransport is the transport a provider's profile asks for, or nil
-// when it asks for magpie's own head.
+// newAsSentTransport is the transport a provider with a wire profile asks
+// for, or nil when every route it serves goes as magpie's own head.
 func newAsSentTransport(p provider.Provider, base http.RoundTripper) http.RoundTripper {
-	switch p.AsSent {
-	case provider.AsSentClaude, provider.AsSentCodex:
-		return &asSentTransport{p: p, profile: p.AsSent, base: base}
+	if !p.HasAsSentProfile() {
+		return nil
 	}
-	return nil
+	return &asSentTransport{p: p, base: base}
 }
 
 // under is the transport a request that is not this profile's goes through.
@@ -118,10 +121,14 @@ func (t *asSentTransport) under() http.RoundTripper {
 	return http.DefaultTransport
 }
 
-// RoundTrip sends req as the profile wrote it, or as magpie would when it is
-// not the profile's request at all.
+// RoundTrip sends req as its route's profile wrote it, or as magpie would
+// when the route has no profile of its own.
 func (t *asSentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	tpl, ok := t.templateFor(req)
+	profile := asSentRouteProfile(req.Context(), t.p)
+	if profile == "" {
+		return t.under().RoundTrip(req)
+	}
+	tpl, ok := t.templateFor(profile, req)
 	if !ok {
 		return t.under().RoundTrip(req)
 	}
@@ -129,9 +136,9 @@ func (t *asSentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	body = asSentCanon(t.profile, body, t.p)
-	head := t.headFor(tpl, req, body)
-	conn, err := asSentDialTo(req.Context(), t.profile, req.URL.Hostname(), req.URL.Port())
+	body = asSentCanon(profile, body, t.p)
+	head := t.headFor(profile, tpl, req, body)
+	conn, err := asSentDialTo(req.Context(), profile, req.URL.Hostname(), req.URL.Port())
 	if err != nil {
 		return nil, err
 	}
@@ -156,10 +163,10 @@ func (t *asSentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // templateFor is the head this request wears, and whether the profile applies
 // to it at all: a request to a base the profile is not about, or to a path its
 // client never calls, goes as magpie sends it.
-func (t *asSentTransport) templateFor(req *http.Request) (*headTemplate, bool) {
+func (t *asSentTransport) templateFor(profile string, req *http.Request) (*headTemplate, bool) {
 	var base string
 	var tpl *headTemplate
-	switch t.profile {
+	switch profile {
 	case provider.AsSentClaude:
 		base, tpl = t.p.Base(provider.Anthropic), claudeHeadTemplate()
 	case provider.AsSentCodex:
@@ -167,7 +174,7 @@ func (t *asSentTransport) templateFor(req *http.Request) (*headTemplate, bool) {
 	default:
 		return nil, false
 	}
-	if !asSentUnder(req.URL.String(), base) || !asSentCalls(t.profile, req.URL.Path) {
+	if !asSentUnder(req.URL.String(), base) || !asSentCalls(profile, req.URL.Path) {
 		return nil, false
 	}
 	return tpl, true
@@ -206,9 +213,9 @@ func asSentUnder(url, base string) bool {
 
 // headFor is the profile's head, carrying this request's target, credential
 // and length.
-func (t *asSentTransport) headFor(tpl *headTemplate, req *http.Request, body []byte) []byte {
+func (t *asSentTransport) headFor(profile string, tpl *headTemplate, req *http.Request, body []byte) []byte {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "%s %s %s\r\n", tpl.requestLine[0], t.targetFor(tpl, req), tpl.requestLine[2])
+	fmt.Fprintf(&b, "%s %s %s\r\n", tpl.requestLine[0], t.targetFor(profile, tpl, req), tpl.requestLine[2])
 	cred := asSentCredentials(req)
 	usedCred := false
 	for _, l := range tpl.lines {
@@ -244,9 +251,9 @@ func (t *asSentTransport) headFor(tpl *headTemplate, req *http.Request, body []b
 // targetFor is the request line's target. Claude Code asks for Messages with
 // ?beta=true, and a relay that serves it alone reads the bare path as an SDK's
 // request.
-func (t *asSentTransport) targetFor(tpl *headTemplate, req *http.Request) string {
+func (t *asSentTransport) targetFor(profile string, tpl *headTemplate, req *http.Request) string {
 	target := req.URL.RequestURI()
-	if t.profile == provider.AsSentClaude && req.URL.Path == "/v1/messages" && req.URL.RawQuery == "" {
+	if profile == provider.AsSentClaude && req.URL.Path == "/v1/messages" && req.URL.RawQuery == "" {
 		target += "?beta=true"
 	}
 	return target
