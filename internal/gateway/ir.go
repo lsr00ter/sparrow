@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // The APIs are close cousins; everything below is the shape they have
@@ -187,6 +188,12 @@ type Tool struct {
 
 // Request is a call to a model, whichever API it arrived in.
 type Request struct {
+	// rawAPI is the API the request was read from, and raw its top-level
+	// members that no reader models (raw_fields.go). A body built for that
+	// same API gets them back unchanged, so re-encoding loses nothing the
+	// client sent; a body built for another API gets none of them.
+	rawAPI provider.Protocol
+	raw    map[string]json.RawMessage
 	// clientCache is non-nil only for a request read with its client's
 	// marks: the Claude bridge's explicit opt-in, and a Messages ask
 	// translated to an Anthropic upstream (parseTranslated, #4571).

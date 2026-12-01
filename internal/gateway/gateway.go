@@ -11000,7 +11000,12 @@ func parseRequest(proto provider.Protocol, body []byte, facts, keepInstructions 
 	if err != nil {
 		return nil, err
 	}
-	return afterParse(proto, body, req)
+	req, err = afterParse(proto, body, req)
+	if err != nil {
+		return nil, err
+	}
+	keepRawFields(req, proto, body)
+	return req, nil
 }
 
 // afterParse is what every parse of a client's request does after reading
@@ -11074,7 +11079,11 @@ func buildFor(p provider.Provider, proto provider.Protocol, r *Request, model st
 		c.signer = p.ID
 		r = &c
 	}
-	return build(proto, r, model, buildHost(p), p.RejectsTemperature(model))
+	out, err := build(proto, r, model, buildHost(p), p.RejectsTemperature(model))
+	if err != nil {
+		return nil, err
+	}
+	return keepUnreadFields(r, proto, out), nil
 }
 
 func build(proto provider.Protocol, r *Request, model, host string, rejectTemp bool) ([]byte, error) {
