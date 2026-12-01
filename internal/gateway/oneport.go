@@ -17,10 +17,11 @@ func (s *Server) Front() http.Handler {
 	// settings.json under its lock (dumpFirst)
 	// (socketEntry: a socket's turns go through all of it again)
 	// (dumpRequests writes each request as it came, while Settings ›
-	// Privacy's capture is on, before any of this reads it)
+	// Privacy's capture is on, before any of this reads it — inside
+	// dumpFirst, so a save that holds settings.json's lock doesn't hold
+	// the dump behind the capture's own read of it)
 	s.frontOnce.Do(func() {
-		front := socketEntry(s.dumpFirst(lanGuard(s.Handler())))
-		s.front = dumpRequests(front)
+		s.front = socketEntry(s.dumpFirst(dumpRequests(lanGuard(s.Handler()))))
 	})
 	return s.front
 }

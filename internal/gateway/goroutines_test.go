@@ -120,11 +120,13 @@ func stuckSave(t *testing.T, held, release chan struct{}) {
 
 // The dump is asked for while magpie hangs, so it answers ahead of what
 // the gateway's requests pass through first (dumpFirst): here a save
-// holds settings.json's lock, which lanGuard's allow list reads under, so
-// /v1/models on the gateway's own listener (Front) waits on it, and the
-// dump still answers, naming the save that holds the lock and the request
-// waiting on it. Routed behind lanGuard, as every other route is, the
-// dump waits too and this is red.
+// holds settings.json's lock, which a request reads under at the capture
+// (dumpRequests, when Settings › Privacy's capture is on or off) and
+// again at lanGuard's allow list, so /v1/models on the gateway's own
+// listener (Front) waits on it, and the dump still answers, naming the
+// save that holds the lock and the request waiting on it. Routed behind
+// the capture, as every other route is, the dump waits too and this is
+// red.
 func TestGoroutineDumpAnswersWhileRequestsWait(t *testing.T) {
 	fresh(t)
 	t.Setenv("MAGPIE_ADDR", "")
@@ -175,16 +177,17 @@ func TestGoroutineDumpAnswersWhileRequestsWait(t *testing.T) {
 		models <- err
 	}()
 
-	// the dump until it shows /v1/models waiting at the allow list: each
-	// one answered while the lock was held
+	// the dump until it shows /v1/models waiting on settings.json's lock:
+	// the capture reads it first, the allow list after it. Each dump
+	// answered while the lock was held.
 	var body string
 	for deadline := time.Now().Add(30 * time.Second); ; {
 		body = dump()
-		if strings.Contains(body, "gateway.allowList(") {
+		if strings.Contains(body, "gateway.(*dumpSink).each(") || strings.Contains(body, "gateway.allowList(") {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("/v1/models never waited at the allow list; the last dump:\n%s", body)
+			t.Fatalf("/v1/models never waited on settings.json's lock; the last dump:\n%s", body)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
