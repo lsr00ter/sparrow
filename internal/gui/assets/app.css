@@ -3151,7 +3151,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .badge { font-size: 9.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 5px; border-radius: 4px; background: var(--amber-soft); color: var(--amber); vertical-align: 1px; }
 .provider.selected { background: var(--card-2); }
 /* switched off (#163): kept, dimmed, and said so by its name */
-.provider.off > .ic, .provider.off .who .sub, .provider.off .uses, .provider.off .key { opacity: .45; }
+.provider.off > .ic, .provider.off .who .sub, .provider.off .key { opacity: .45; }
 .provider.off .name { color: var(--muted); }
 .badge.off { background: var(--pill); color: var(--muted); }
 .badge.free { background: var(--green-soft); color: var(--green); }
@@ -3187,18 +3187,6 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .provider .pswitch { margin-left: 8px; }
 .editor .off-note { grid-column: 1 / -1; }
 .editor .self-note label.tick { margin-top: 6px; }
-.uses { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
-.use {
-  width: 26px; height: 26px; border-radius: 8px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--pill); box-shadow: inset 0 0 0 1px var(--line-2);
-  transition: background .12s, box-shadow .12s, color .12s;
-}
-.use .ic { width: 16px; height: 16px; }
-.use:hover, .use.open { background: var(--pill-hover); box-shadow: inset 0 0 0 1px var(--line); }
-.use.open { box-shadow: inset 0 0 0 1px var(--accent); }
-.use.add { background: none; box-shadow: none; border: 1px dashed var(--line); color: var(--faint); }
-.use.add:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .key { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); white-space: nowrap; flex: none; margin-left: 4px; width: 128px; overflow: hidden; font-variant-numeric: tabular-nums; }
 .key::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
 .key > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -4189,20 +4177,6 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .saving svg > * { transform-box: view-box; transform-origin: 50% 50%; animation: spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .saving svg > * { animation: none; } }
 
-/* agent chips: who is on this provider, click one to pick it a model */
-.achips { display: flex; flex-wrap: wrap; gap: 5px; }
-.achip {
-  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 6px; border-radius: 7px;
-  background: var(--card); border: 1px solid var(--line); font-size: 12px; color: var(--muted);
-  transition: background .12s, color .12s, border-color .12s;
-}
-.achip .ic { width: 15px; height: 15px; filter: grayscale(1); opacity: .55; transition: filter .12s, opacity .12s; }
-.achip:hover { color: var(--fg); border-color: var(--muted); }
-.achip:hover .ic, .achip.on .ic { filter: none; opacity: 1; }
-.achip.on { color: var(--fg); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.achip.open { border-color: var(--accent); }
-.achip .m { font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--accent); }
-
 /* endpoints, each with its own test result */
 .eps { display: flex; flex-direction: column; gap: 3px; }
 .ep { display: flex; align-items: center; gap: 8px; height: 24px; min-width: 0; }
@@ -4914,11 +4888,11 @@ input.words.remote-key { width: 160px; }
    durations, small distances. Pressing gives a little, pages settle in,
    dialogs lift. */
 :root { --ease: cubic-bezier(.2, .8, .2, 1); --ease-out: cubic-bezier(.23, 1, .32, 1); }
-.text, .icon, .tile, .achip, .mchip, .use, .link {
+.text, .icon, .tile, .mchip, .link {
   transition-property: background, background-color, color, border-color, box-shadow, filter, opacity, transform;
   transition-duration: .16s; transition-timing-function: var(--ease);
 }
-.text:active, .tile:active, .achip:active, .mchip:active, .use:active, .opt:active, .seg button:active { transform: scale(.96); }
+.text:active, .tile:active, .mchip:active, .opt:active, .seg button:active { transform: scale(.96); }
 .icon:active { transform: scale(.9); }
 .row.provider { transition: background .16s var(--ease); }
 .row.provider:active { background: var(--card-2); }
@@ -5174,7 +5148,6 @@ body.panel .modal { padding: 16px 12px; }
   body.web :is(.row.provider, .row.model) > .who { flex: 1 1 0; }
   body.web .row.provider > .key { order: 2; margin-left: 37px; }
   body.web .row.provider.off > .key { margin-left: 27px; }
-  body.web .row.provider > .uses { order: 3; }
   body.web .row.model > .minfo { order: 2; margin-left: 0; flex-wrap: wrap; }
   body.web .row.gw { flex-wrap: wrap; }
   body.web .row.gw > .who { flex: 1 1 0; min-width: 0; }
