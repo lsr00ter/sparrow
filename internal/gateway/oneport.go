@@ -18,7 +18,12 @@ func (s *Server) Front() http.Handler {
 	// (socketEntry: a socket's turns go through all of it again)
 	// the head is claimed once, ahead of everything: serve calls forward
 	// again for a retry, and claiming there would take the next request's
-	s.frontOnce.Do(func() { s.front = socketEntry(s.dumpFirst(lanGuard(s.claimAsSent(s.Handler())))) })
+	// (dumpRequests, with MAGPIE_DUMP set, writes each request as it came
+	// before any of this reads it)
+	s.frontOnce.Do(func() {
+		front := socketEntry(s.dumpFirst(lanGuard(s.claimAsSent(s.Handler()))))
+		s.front = dumpRequests(front)
+	})
 	return s.front
 }
 
