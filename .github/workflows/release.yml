@@ -102,11 +102,13 @@ jobs:
           shasum -a 256 magpie-cli-* > SHA256SUMS
           cat SHA256SUMS
           # the version is stamped in: a build that lost it would install over
-          # itself on every check
-          for f in magpie-cli-darwin-amd64 magpie-cli-linux-amd64; do
-            chmod +x "$f"
-            got=$("./$f" --version)
-            [ "$got" = "magpie v$VERSION" ] || { echo "$f says $got, want magpie v$VERSION" >&2; exit 1; }
+          # itself on every check. This runner runs the Linux build; the others
+          # are read for the string, as their systems run them and not this one
+          chmod +x magpie-cli-linux-amd64
+          got=$("./magpie-cli-linux-amd64" --version)
+          [ "$got" = "magpie v$VERSION" ] || { echo "linux/amd64 says $got, want magpie v$VERSION" >&2; exit 1; }
+          for f in magpie-cli-*; do
+            grep -aqF "v$VERSION" "$f" || { echo "$f does not carry v$VERSION" >&2; exit 1; }
           done
 
       - name: Write the notes
