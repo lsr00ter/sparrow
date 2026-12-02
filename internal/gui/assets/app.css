@@ -2500,6 +2500,19 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 /* the account's resets, and Use, under its name (as on its Usage card) */
 .ar-own-resets { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-variant-numeric: tabular-nums; }
 .ar-own-resets .text { font-size: 11px; padding: 2px 7px; }
+/* the switch: the window's one shape, on a provider's row, an account's
+   resets, a plugin's own setting. It was the library stylesheet's until the
+   library became a plugin (305d1cf25), and every switch outside it lost
+   its track and knob with it. */
+.lib-switch { flex: none; position: relative; width: 32px; height: 19px; border-radius: 10px; background: var(--line); transition: background .2s var(--ease); }
+/* an empty line of text at the switch's middle: its baseline is a text
+   line's, so a form row's name sits level with it (form-align.test.cjs) */
+.lib-switch::before { content: "\200b"; font-size: 12px; line-height: 19px; }
+.lib-switch i { position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .22s var(--ease); }
+.lib-switch.on { background: var(--mark); }
+.lib-switch.on i { transform: translateX(13px); background: var(--card); }
+:root[data-theme="dark"] .lib-switch.on i { background: var(--bg); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lib-switch.on i { background: var(--bg); } }
 .lib-switch:is(.auto-reset, .use-credits, .credits-first, .credits-last) { width: 28px; height: 16px; padding: 0; border: 0; cursor: pointer; }
 .lib-switch:is(.auto-reset, .use-credits, .credits-first, .credits-last) i { width: 12px; height: 12px; }
 .lib-switch:is(.auto-reset, .use-credits, .credits-first, .credits-last).on i { transform: translateX(12px); }
