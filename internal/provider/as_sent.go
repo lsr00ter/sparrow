@@ -138,19 +138,6 @@ func (p Provider) AsSentProblem() string {
 	return "unknown wire profile " + p.AsSent
 }
 
-// AsSentOffers are the profiles this provider can carry, in AsSentProfiles'
-// order. The empty value (auto) is not among them: a picker offers it first
-// for every provider.
-func (p Provider) AsSentOffers() []string {
-	out := make([]string, 0, len(AsSentProfiles))
-	for _, profile := range AsSentProfiles {
-		if p.TakesAsSentProfile(profile) {
-			out = append(out, profile)
-		}
-	}
-	return out
-}
-
 // asSentReach is whether a base is a vendor magpie can speak a client's own
 // hello to: TLS, and a host to speak it to.
 func asSentReach(base string) bool {

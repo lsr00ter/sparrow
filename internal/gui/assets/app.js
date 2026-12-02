@@ -9616,7 +9616,7 @@ function baseAPIOf(p) {
 
 // draftOf is a saved provider as its editor's form holds it.
 function draftOf(p) {
-  return { id: p.id, name: p.name, preset: p.preset, chat: p.chat, responses: p.responses, anthropic: p.anthropic, gemini: p.gemini || "", catalog: p.catalog, decide: p.decide || "", key: "", api: baseAPIOf(p), chosen: pickedOf(p), none: !!p.noModels, best: !!p.bestInFamily, free: !!p.freeOnly, extra: [], headers: headerRows(p.headers), extraBody: extraBodyText(p.extraBody), replyHeaders: (p.replyHeaders || []).join(", "), passHeaders: (p.passHeaders || []).join(", "), icon: p.icon || "", iconFrom: p.iconFrom || "", fallback: [...(p.fallback || [])], unlisted: !!p.unlisted, hiddenDrawers: [...(p.hiddenDrawers || [])], hiddenVideomakers: [...(p.hiddenVideomakers || [])], searches: !!p.searches, unredacted: !!p.unredacted, countFree: !!p.countFree, billing: p.billing || "", insecureTLS: !!p.insecureTLS, http1: !!p.http1, clientCert: p.clientCert || "", clientKey: p.clientKey || "", serverCA: p.serverCA || "", serverPin: p.serverPin || "", resolve: p.resolve, addresses: [...(p.addresses || [])], socket: p.socket || "", limitRestOff: !!p.limitRestOff, noBalanceProbe: !!p.noBalanceProbe, upstreamProviders: !!p.upstreamProviders, passErrors: !!p.passErrors, asSent: p.asSent || "", asSentModels: p.asSentModels || null, asSentProblem: p.asSentProblem || "", asSentOffers: p.asSentOffers || [], imageFilesOff: !!p.imageFilesOff, nativeCompaction: !!p.nativeCompaction, passUserAgent: p.passUserAgent !== false, pinUpstream: !!p.pinUpstream, authHeader: p.authHeader || "", balanceURL: p.balanceURL || "", balancePath: p.balancePath || "", balanceMethod: p.balanceMethod || "", modelsURL: p.modelsURL || "", listOff: !!p.listOff, contexts: contextsText(p.contexts), outputs: contextsText(p.outputs), compacts: contextsText(p.compacts), keysUrl: p.keysUrl || "", ...proxyDraft(p), ...concurrencyDraft(p), rateWindows: (p.rateWindows || []).map((w) => ({ ...w })) };
+  return { id: p.id, name: p.name, preset: p.preset, chat: p.chat, responses: p.responses, anthropic: p.anthropic, gemini: p.gemini || "", catalog: p.catalog, decide: p.decide || "", key: "", api: baseAPIOf(p), chosen: pickedOf(p), none: !!p.noModels, best: !!p.bestInFamily, free: !!p.freeOnly, extra: [], headers: headerRows(p.headers), extraBody: extraBodyText(p.extraBody), replyHeaders: (p.replyHeaders || []).join(", "), passHeaders: (p.passHeaders || []).join(", "), icon: p.icon || "", iconFrom: p.iconFrom || "", fallback: [...(p.fallback || [])], unlisted: !!p.unlisted, hiddenDrawers: [...(p.hiddenDrawers || [])], hiddenVideomakers: [...(p.hiddenVideomakers || [])], searches: !!p.searches, unredacted: !!p.unredacted, countFree: !!p.countFree, billing: p.billing || "", insecureTLS: !!p.insecureTLS, http1: !!p.http1, clientCert: p.clientCert || "", clientKey: p.clientKey || "", serverCA: p.serverCA || "", serverPin: p.serverPin || "", resolve: p.resolve, addresses: [...(p.addresses || [])], socket: p.socket || "", limitRestOff: !!p.limitRestOff, noBalanceProbe: !!p.noBalanceProbe, upstreamProviders: !!p.upstreamProviders, passErrors: !!p.passErrors, asSent: p.asSent || "", asSentModels: p.asSentModels || null, asSentProblem: p.asSentProblem || "", imageFilesOff: !!p.imageFilesOff, nativeCompaction: !!p.nativeCompaction, passUserAgent: p.passUserAgent !== false, pinUpstream: !!p.pinUpstream, authHeader: p.authHeader || "", balanceURL: p.balanceURL || "", balancePath: p.balancePath || "", balanceMethod: p.balanceMethod || "", modelsURL: p.modelsURL || "", listOff: !!p.listOff, contexts: contextsText(p.contexts), outputs: contextsText(p.outputs), compacts: contextsText(p.compacts), keysUrl: p.keysUrl || "", ...proxyDraft(p), ...concurrencyDraft(p), rateWindows: (p.rateWindows || []).map((w) => ({ ...w })) };
 }
 
 // duplicateProvider opens the Add form on a copy of p, its key p's unless another is pasted (#268).
@@ -9773,9 +9773,6 @@ function drawEditor(p, presetID) {
   // the Compaction row, for a Responses API (CarriesCompaction)
   let showCompaction = () => {};
   let showSocket = () => {};
-  // the As sent row, for Anthropic's own API over TLS (provider.AsSent,
-  // TakesAsSent)
-  let showAsSent = () => {};
   const carriesCompaction = () => !!((draft.responses ?? (isNew && pr ? pr.responses : "")) || "").trim();
   if (custom) {
     name = input(draft.name, t("e.g. My Relay"));
@@ -9816,7 +9813,6 @@ function drawEditor(p, presetID) {
       showAuth();
       showCompaction();
       showSocket();
-      showAsSent();
     };
     queueMicrotask(() => slide(seg, "api"));
     url = input(draft[apiField[draft.api]], urlHint(draft.api), "url");
@@ -9824,7 +9820,7 @@ function drawEditor(p, presetID) {
     url.oninput = () => {
       draft[apiField[draft.api]] = url.value;
       if (carried) { draft[carried.from] = carried.value; carried = null; fillEndpoints(); }
-      showSearch(); showLocal(); showTLS(); showAuth(); showCompaction(); showSocket(); showAsSent();
+      showSearch(); showLocal(); showTLS(); showAuth(); showCompaction(); showSocket();
     };
     const urlWrap = el("div", "stack");
     urlWrap.append(seg, url);
@@ -10297,16 +10293,13 @@ function drawEditor(p, presetID) {
 
   // the wire every request to its models goes out on, for a relay that reads
   // one agent alone and turns away anything it didn't write (provider.AsSent,
-  // TakesAsSentProfile)
-  const asSentTakes = () => p ? !!p.takesAsSent || !!p.asSent : ["anthropic", "responses"].some((k) => /^\s*https:\/\//i.test(addressOf(k)));
-  if (asSentTakes()) {
-    const b = el("button", "sess-pick as-sent");
-    import("./assent.js").then(() => asSentFill(b, draft), statusErr);
-    const row = field(t("As sent"), b, t("Sends every request to this provider on one wire: the API a profile names, and the header lines in their order and case, the body's identity fields and the TLS hello. Claude Code is Messages, Codex is Responses; a request from any other client is translated into it. Default sends as magpie builds it, on the API the client spoke."));
-    showAsSent = () => { for (const e of row) e.style.display = asSentTakes() ? "" : "none"; };
-    showAsSent();
-    advIn.append(...row);
-  }
+  // TakesAsSentProfile). Every provider is offered it, whatever its address:
+  // the profile names the API it is spoken on, the same form is where that
+  // API's endpoint is typed, and one saved before its endpoint is there is
+  // kept and says what it still needs (AsSentProblem)
+  const asSentBtn = el("button", "sess-pick as-sent");
+  import("./assent.js").then(() => asSentFill(asSentBtn, draft), statusErr);
+  advIn.append(...field(t("As sent"), asSentBtn, t("Sends every request to this provider on one wire: the API a profile names, and the header lines in their order and case, the body's identity fields and the TLS hello. Claude Code is Messages, Codex is Responses; a request from any other client is translated into it. Default sends as magpie builds it, on the API the client spoke.")));
 
   // image-files, on DeepSeek's own API (#5407)
   if (p?.takesImageFiles) {
@@ -10569,7 +10562,7 @@ function drawEditor(p, presetID) {
       const add = (label, key, ph, hint) => {
         if (apiField[draft.api] === key) return;
         const i = input(draft[key], ph, "url");
-        i.oninput = () => { draft[key] = i.value; if (carried?.from === key) carried = null; showSearch(); showLocal(); showTLS(); showAuth(); showCompaction(); showSocket(); showAsSent(); draft.onModelPrefs?.(); };
+        i.oninput = () => { draft[key] = i.value; if (carried?.from === key) carried = null; showSearch(); showLocal(); showTLS(); showAuth(); showCompaction(); showSocket(); draft.onModelPrefs?.(); };
         eps.append(...field(t(label), i, t(hint)));
       };
       add("OpenAI URL", "chat", "https://…/v1", "if the vendor also serves chat completions");
@@ -10707,9 +10700,10 @@ function drawEditor(p, presetID) {
     if ((p?.preset || pr?.id) === "remote-magpie") body.upstreamProviders = !!draft.upstreamProviders;
     if (p?.takesImageFiles) body.imageFilesOff = !!draft.imageFilesOff;
     if (p ? p.takesPassErrors : custom) body.passErrors = !!draft.passErrors;
-    // "default" is "" on the server: the form says so, so an empty one
-    // still means it drew no row and the saved value stands
-    if (asSentTakes()) body.asSent = draft.asSent || "default";
+    // "default" is the form's word for what it drew: the server reads it
+    // as magpie's own head pinned on a provider being added, and as ""
+    // (auto) on one already saved, which is the same head today
+    body.asSent = draft.asSent || "default";
     if (!decideOnly(p || pr)) body.nativeCompaction = !!draft.nativeCompaction && carriesCompaction();
     if (uaPassable()) body.passUserAgent = draft.passUserAgent !== false;
     const cx = parseContexts(draft.contexts || "");

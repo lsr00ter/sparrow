@@ -7,15 +7,15 @@
 // imports this when the editor draws the row, so it weighs nothing on the
 // core.
 window.asSentFill = function fill(b, d) {
-  // only the profiles this provider can carry are offered; a provider that
-  // says nothing (one being added, its address not read yet) offers them all
-  const offers = d.asSentOffers && d.asSentOffers.length ? new Set(d.asSentOffers) : null;
+  // every profile is offered to every provider, whatever its address: one
+  // this provider can't carry yet is a request the gateway refuses with the
+  // reason, which the row says under the picker rather than hiding it
   const MODES = [
     ["", "Default"],
     ["magpie", "As magpie builds it"],
     ["claude", "As Claude Code"],
     ["codex", "As Codex"],
-  ].filter(([v]) => !offers || v === "" || offers.has(v));
+  ];
   // the values an older editor wrote: both meant a client's own bytes, which
   // are retired, and a request goes as its route's wire — magpie's own here
   const LEGACY = { "rewrite": "magpie", "as-sent": "", "client": "" };

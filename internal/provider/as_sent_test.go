@@ -2,7 +2,6 @@ package provider
 
 import (
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -96,30 +95,6 @@ func TestNormalizeAsSentModels(t *testing.T) {
 	if got := len(normalize(Provider{ID: "claude", Anthropic: "https://api.anthropic.com",
 		AsSentModels: map[string]string{"gpt-6.2-sol": AsSentCodex}}).AsSentModels); got != 0 {
 		t.Errorf("%d model profiles kept on a provider with no Responses endpoint, want 0", got)
-	}
-}
-
-// A picker is offered the profiles a provider can carry, and magpie's own
-// always: it is the one head every provider can wear. The client's own bytes
-// are retired and offered to nobody.
-func TestAsSentOffers(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		p    Provider
-		want []string
-	}{
-		{"anthropic over tls", Provider{ID: "claude", Anthropic: "https://api.anthropic.com"}, []string{AsSentMagpie, AsSentClaude}},
-		{"responses over tls", Provider{ID: "codex", Responses: "https://chatgpt.example.com"}, []string{AsSentMagpie, AsSentCodex}},
-		{"both", Provider{ID: "relay", Anthropic: "https://relay.example.com", Responses: "https://relay.example.com"}, []string{AsSentMagpie, AsSentClaude, AsSentCodex}},
-		{"plain http", Provider{ID: "relay", Anthropic: "http://relay.example.com"}, []string{AsSentMagpie}},
-		{"no address", Provider{ID: "relay"}, []string{AsSentMagpie}},
-		{"vertex", Provider{ID: "claude", Preset: VertexPreset}, []string{AsSentMagpie}},
-		{"an account", Provider{ID: "claude", Anthropic: "https://api.anthropic.com", Account: &Account{}}, []string{AsSentMagpie}},
-		{"another magpie", Provider{ID: "there", Preset: RemoteMagpiePreset, Anthropic: "https://there.example.com"}, []string{AsSentMagpie}},
-	} {
-		if got := strings.Join(c.p.AsSentOffers(), ","); got != strings.Join(c.want, ",") {
-			t.Errorf("%s: AsSentOffers=%q, want %q", c.name, got, strings.Join(c.want, ","))
-		}
 	}
 }
 
