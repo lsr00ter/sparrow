@@ -71,7 +71,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-          echo "Releasing $REF (version $VERSION, branch ${BRANCH:-a tag's own commit})"
+          echo "Releasing $REF (version $VERSION, branch ${BRANCH:-the tag itself})"
 
       - uses: actions/checkout@v5
         with:
