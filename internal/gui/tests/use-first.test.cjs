@@ -111,6 +111,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => !document.querySelector(".pop.row-menu"));
         assert.deepEqual(posts, [{ id: "openai", useFirst: true }]);
         assert.equal(await page.locator("#providers > .row.provider.selected").count(), 0, "the right-click opened the row");
+        // the row says it too, where the list is read
+        const badge = row.locator(".name .badge.first");
+        await badge.waitFor();
+        assert.equal((await badge.textContent()).trim(), await say("Use first"));
 
         await row.locator(".name").click({ button: "right" });
         await menu.waitFor();
@@ -118,6 +122,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await item.click();
         await page.waitForFunction(() => !document.querySelector(".pop.row-menu"));
         assert.deepEqual(posts, [{ id: "openai", useFirst: true }, { id: "openai", useFirst: false }]);
+        await badge.waitFor({ state: "detached" });
 
         await page.locator('#providers > .row.provider[data-id="codex"] .name').click({ button: "right" });
         await menu.waitFor();

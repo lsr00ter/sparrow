@@ -3157,6 +3157,10 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 /* a provider row: logo, name, the agents on it, key status */
 .provider .who { flex: 1 1 auto; }
 .provider .name .badge { margin-left: 6px; }
+/* its place in the order a model several providers serve is tried in: the
+   menu's Move up and Move down, a drag and Alt+↑/↓ all change it (data-ord,
+   drawn here so a search of the rows never reads it) */
+#providers > .row.provider .name[data-ord]::before { content: attr(data-ord); margin-right: 7px; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--faint); vertical-align: 1px; }
 /* a row whose name holds a vendor's outage badge (#971): the name gives
    way to it, the badge is never the part cut */
 .provider .name.with-upstream { display: flex; align-items: center; }
@@ -3167,6 +3171,10 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .provider.off > .ic, .provider.off .who .sub, .provider.off .key { opacity: .45; }
 .provider.off .name { color: var(--muted); }
 .badge.off { background: var(--pill); color: var(--muted); }
+/* the two a provider's right-click sets (#1614): the accent for the one that
+   goes ahead, grey for the one kept out of another model's fallback */
+.badge.first { background: var(--accent-soft); color: var(--accent); letter-spacing: .02em; text-transform: none; }
+.badge.nostand { background: var(--pill); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); letter-spacing: .02em; text-transform: none; }
 .badge.free { background: var(--green-soft); color: var(--green); }
 /* a model's context, when it is a large one: grey, as it is a fact, not a warning */
 /* which way a model goes (#726): through magpie, or straight to its vendor */

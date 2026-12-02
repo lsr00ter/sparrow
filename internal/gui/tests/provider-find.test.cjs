@@ -194,6 +194,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await menu.locator(".rm-item").evaluateAll((bs) => bs.map((b) => b.disabled)), [false, false, true, true, false, false, false]);
         await menu.locator(".rm-item").first().click();
         await page.waitForFunction(() => document.querySelector("#providers > .row.provider").dataset.id === "zhipu");
+        // the row says where it is: the place drawn before its name, never in its text
+        assert.equal(await page.locator("#providers > .row.provider").first().locator(".name").getAttribute("data-ord"), "1");
+        assert.equal(await page.locator("#providers > .row.provider").first().locator(".name").evaluate((n) => n.textContent.startsWith(n.dataset.ord)), false, "the place is in the text");
         assert.deepEqual(f.posted.at(-1), ["zhipu", "openai", "relay-two", "relay-one", "anthropic", "relay-three", "deepseek", "moonshot", "relay-off"]);
         assert.equal(await page.locator("#providers > .row.provider.selected").count(), 0, "the right-click opened the row");
 
@@ -203,6 +206,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await menu.locator(".rm-item").evaluateAll((bs) => bs.map((b) => b.disabled)), [true, true, false, false, false, false, false]);
         await menu.locator(".rm-item").nth(3).click();
         await page.waitForFunction(() => [...document.querySelectorAll("#providers > .row.provider")].at(-1).dataset.id === "zhipu");
+        assert.equal(await page.locator('#providers > .row.provider[data-id="zhipu"] .name').getAttribute("data-ord"), "8", "the last row on says it is eighth");
         assert.deepEqual(f.posted.at(-1), ["openai", "relay-two", "relay-one", "anthropic", "relay-three", "deepseek", "moonshot", "zhipu", "relay-off"]);
 
         // Alt+Shift+↑ from the keyboard: to the top, the keyboard kept on it
