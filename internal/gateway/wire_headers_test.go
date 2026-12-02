@@ -47,6 +47,9 @@ func TestRecentCallHeadersBothWays(t *testing.T) {
 	if got := h.Request["Authorization"]; len(got) != 1 || got[0] == "" {
 		t.Errorf("client's Authorization %v: masked, not gone", got)
 	}
+	if h.Method != "POST" || !strings.HasPrefix(h.URL, "/v1/chat/completions?") || strings.Contains(h.URL, "query-secret") {
+		t.Errorf("client's safe target = %s %s", h.Method, h.URL)
+	}
 	if len(h.Upstream) != 1 {
 		t.Fatalf("upstream %+v", h.Upstream)
 	}
@@ -62,6 +65,10 @@ func TestRecentCallHeadersBothWays(t *testing.T) {
 	}
 	if u.Status != 200 || u.Proto != "HTTP/1.1" || u.Error != "" {
 		t.Errorf("answered %d %s %q", u.Status, u.Proto, u.Error)
+	}
+	body := c.Traffic().Upstream[0].RequestBody
+	if !strings.Contains(body, "deploy with") || strings.Contains(body, archiveKey) || strings.Contains(body, "named-secret") {
+		t.Errorf("upstream request preview not kept or not masked: %q", body)
 	}
 	resp := http.Header(u.Response)
 	if resp.Get("X-Request-Id") != "req-vendor-77" || resp.Get("Anthropic-Ratelimit-Tokens-Remaining") != "9000" ||
@@ -102,7 +109,7 @@ func TestPluginHandOffHeaders(t *testing.T) {
 	for range headerTriesMost + 3 {
 		provider.SendsThroughPlugin("cursor", req)(&http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}}, nil)
 	}
-	h := l.masked()
+	h := l.masked(false)
 	if len(h.Upstream) != headerTriesMost || h.More != 3 {
 		t.Fatalf("%d kept, %d more", len(h.Upstream), h.More)
 	}
@@ -116,6 +123,28 @@ func TestPluginHandOffHeaders(t *testing.T) {
 	provider.SendsThroughPlugin("cursor", bare)(nil, io.EOF)
 	if (Call{}).Headers() != nil {
 		t.Error("a call with no log has headers")
+	}
+}
+
+func TestUpstreamBodyPreviewOmitsOversizedOrPartialJSON(t *testing.T) {
+	l := &headerLog{content: true}
+	ctx := context.WithValue(t.Context(), headerLogKey{}, l)
+	add := func(body string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, "POST", "https://receiver.example/v1/messages", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		upstreamBegins(req, "")(&http.Response{StatusCode: 200}, nil)
+	}
+	add(`{"api_key":"partial-sensitive-value`)
+	add(`{"text":"` + strings.Repeat("x", upstreamBodyLimit-80) + `"}`)
+	add(`{"text":"` + strings.Repeat("y", 100) + `"}`)
+	got := l.masked(true).Upstream
+	if len(got) != 3 || got[0].RequestBody != "" || !got[0].RequestBodyOmitted ||
+		got[1].RequestBody == "" || got[1].RequestBodyOmitted || got[2].RequestBody != "" || !got[2].RequestBodyOmitted {
+		t.Fatal("wanted only the complete JSON that fits the shared budget")
 	}
 }
 

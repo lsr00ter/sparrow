@@ -124,6 +124,10 @@ func (t *asSentTransport) under() http.RoundTripper {
 // RoundTrip sends req as its route's profile wrote it, or as magpie would
 // when the route has no profile of its own.
 func (t *asSentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.roundTrip(req, asSentDialTo)
+}
+
+func (t *asSentTransport) roundTrip(req *http.Request, dial func(context.Context, string, string, string) (net.Conn, error)) (res *http.Response, err error) {
 	profile := asSentRouteProfile(req.Context(), t.p)
 	if profile == "" {
 		return t.under().RoundTrip(req)
@@ -138,7 +142,9 @@ func (t *asSentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	body = asSentCanon(profile, body, t.p)
 	head := t.headFor(profile, tpl, req, body)
-	conn, err := asSentDialTo(req.Context(), profile, req.URL.Hostname(), req.URL.Port())
+	done := profileUpstreamBegins(req, head, body)
+	defer func() { done(res, err) }()
+	conn, err := dial(req.Context(), profile, req.URL.Hostname(), req.URL.Port())
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +158,7 @@ func (t *asSentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 	}
-	res, err := readAsSent(conn, req.Method)
+	res, err = readAsSent(conn, req.Method)
 	if err != nil {
 		return nil, err
 	}

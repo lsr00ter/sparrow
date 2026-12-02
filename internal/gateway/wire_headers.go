@@ -5,7 +5,8 @@ package gateway
 // as it reached magpie, and each request magpie sent upstream for it —
 // its method and address, the headers it went with, and the status,
 // protocol and headers that came back. Recent calls and the Routing page
-// open them beside the bodies, and the request archive keeps them.
+// can also show bounded upstream request-body previews. Only headers go
+// into the request archive.
 //
 // They cost a request one map copy each way, at most headerTriesMost of
 // them: nothing is masked, sorted or written as it goes. The secrets are
@@ -16,10 +17,15 @@ package gateway
 // keeps them masked, as it keeps everything.
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,13 +37,21 @@ import (
 // of: the first ones, then a count of the rest.
 const headerTriesMost = 8
 
+// upstreamBodyLimit is shared by all attempts of one call. A body that
+// doesn't fit is omitted: a partial JSON value cannot be safely scrubbed.
+const upstreamBodyLimit = 512 << 10
+
 // headerLog is one call's headers, as they went: the client's, and each
 // upstream request's.
 type headerLog struct {
-	mu    sync.Mutex
-	in    http.Header
-	tries []headerTry
-	more  int
+	mu        sync.Mutex
+	in        http.Header
+	method    string
+	url       *url.URL
+	tries     []headerTry
+	more      int
+	content   bool
+	bodyBytes int
 }
 
 type headerTry struct {
@@ -51,6 +65,8 @@ type headerTry struct {
 	proto  string
 	got    http.Header
 	err    string
+	body   []byte
+	omit   bool
 }
 
 type headerLogKey struct{}
@@ -68,7 +84,10 @@ func headerLogged(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r) // a socket's turn, or one handed on inside
 			return
 		}
-		l := &headerLog{in: r.Header.Clone()}
+		l := &headerLog{in: r.Header.Clone(), method: r.Method, url: r.URL, content: !HidesRequestText()}
+		if r.Host != "" {
+			l.in.Set("Host", r.Host)
+		}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), headerLogKey{}, l)))
 	})
 }
@@ -86,7 +105,7 @@ func headerLogOf(ctx context.Context) *headerLog {
 func upstreamBegins(req *http.Request, plugin string) func(*http.Response, error) {
 	l := headerLogOf(req.Context())
 	if l == nil {
-		return func(*http.Response, error) {}
+		return noUpstreamLog
 	}
 	t := headerTry{method: req.Method, url: req.URL, sent: req.Header.Clone(), plugin: plugin, start: time.Now()}
 	if t.sent == nil {
@@ -95,6 +114,87 @@ func upstreamBegins(req *http.Request, plugin string) func(*http.Response, error
 	if req.Host != "" && req.URL != nil && req.Host != req.URL.Host {
 		t.sent.Set("Host", req.Host)
 	}
+	if plugin == "" {
+		t.body, t.omit = upstreamBodyPreview(req, l.bodyRoom())
+	}
+	return l.finishAttempt(t)
+}
+
+func noUpstreamLog(*http.Response, error) {}
+
+// profileUpstreamBegins reads the serialized headers and target that the
+// custom transport is about to write, not the superseded http.Request.
+func profileUpstreamBegins(req *http.Request, head, body []byte) func(*http.Response, error) {
+	l := headerLogOf(req.Context())
+	if l == nil {
+		return noUpstreamLog
+	}
+	wire, err := http.ReadRequest(bufio.NewReader(bytes.NewReader(head)))
+	if err != nil {
+		return noUpstreamLog
+	}
+	wire.URL.Scheme, wire.URL.Host = req.URL.Scheme, req.URL.Host
+	wire.Header.Set("Host", wire.Host)
+	t := headerTry{method: wire.Method, url: wire.URL, sent: wire.Header, start: time.Now()}
+	if room := l.bodyRoom(); room >= 0 && len(body) > 0 && upstreamJSON(wire.Header) {
+		if len(body) > room {
+			t.omit = true
+		} else {
+			t.body = bytes.Clone(body)
+		}
+	}
+	return l.finishAttempt(t)
+}
+
+func upstreamJSON(h http.Header) bool {
+	typ, _, _ := strings.Cut(h.Get("Content-Type"), ";")
+	encoding := h.Get("Content-Encoding")
+	return strings.EqualFold(strings.TrimSpace(typ), "application/json") && (encoding == "" || strings.EqualFold(encoding, "identity"))
+}
+
+func upstreamBodyPreview(req *http.Request, room int) ([]byte, bool) {
+	if room < 0 || req.Body == nil || req.Body == http.NoBody || !upstreamJSON(req.Header) {
+		return nil, false
+	}
+	if req.GetBody == nil || room == 0 || req.ContentLength > int64(room) {
+		return nil, true
+	}
+	body, err := req.GetBody()
+	if err != nil {
+		return nil, true
+	}
+	defer body.Close()
+	b, err := io.ReadAll(io.LimitReader(body, int64(room)+1))
+	if err != nil || len(b) > room {
+		return nil, true
+	}
+	return b, false
+}
+
+// bodyRoom is negative when this call isn't collecting content.
+func (l *headerLog) bodyRoom() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.content || len(l.tries) >= headerTriesMost {
+		return -1
+	}
+	return upstreamBodyLimit - l.bodyBytes
+}
+
+func (l *headerLog) forgetContent() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.content = false
+	for i := range l.tries {
+		l.tries[i].body, l.tries[i].omit = nil, false
+	}
+	l.bodyBytes = 0
+}
+
+func (l *headerLog) finishAttempt(t headerTry) func(*http.Response, error) {
 	return func(res *http.Response, err error) {
 		t.took = time.Since(t.start)
 		if err != nil {
@@ -108,6 +208,12 @@ func upstreamBegins(req *http.Request, plugin string) func(*http.Response, error
 			l.more++
 			return
 		}
+		if !l.content {
+			t.body, t.omit = nil, false
+		} else if len(t.body) > upstreamBodyLimit-l.bodyBytes {
+			t.body, t.omit = nil, true
+		}
+		l.bodyBytes += len(t.body)
 		l.tries = append(l.tries, t)
 	}
 }
@@ -124,6 +230,8 @@ func init() {
 type CallHeaders struct {
 	// Request: the client's, as it reached magpie
 	Request map[string][]string `json:"request"`
+	Method  string              `json:"method,omitempty"`
+	URL     string              `json:"url,omitempty"`
 	// Upstream: each request magpie sent for it, in order
 	Upstream []UpstreamHeaders `json:"upstream"`
 	// More: the upstream requests past the first headerTriesMost, not kept
@@ -144,15 +252,24 @@ type UpstreamHeaders struct {
 	Proto    string              `json:"proto,omitempty"`
 	Response map[string][]string `json:"response,omitempty"`
 	Error    string              `json:"error,omitempty"`
+	// Only included in the on-demand recent-call view, never the archive.
+	RequestBody        string `json:"requestBody,omitempty"`
+	RequestBodyOmitted bool   `json:"requestBodyOmitted,omitempty"`
 }
 
 // Headers is c's headers both ways, masked, nil when none were kept (a
 // call from before this, or one magpie made for itself).
 func (c Call) Headers() *CallHeaders {
-	return c.headers.masked()
+	return c.headers.masked(false)
 }
 
-func (l *headerLog) masked() *CallHeaders {
+// Traffic shows the call's masked headers with its in-memory upstream
+// request previews. The call details API checks Show request content.
+func (c Call) Traffic() *CallHeaders {
+	return c.headers.masked(true)
+}
+
+func (l *headerLog) masked(withContent bool) *CallHeaders {
 	if l == nil {
 		return nil
 	}
@@ -162,12 +279,22 @@ func (l *headerLog) masked() *CallHeaders {
 	l.mu.Unlock()
 	// kept as each was answered: shown as each went
 	slices.SortStableFunc(tries, func(a, b headerTry) int { return a.start.Compare(b.start) })
-	out := &CallHeaders{Request: scrubHeaders(l.in), Upstream: make([]UpstreamHeaders, 0, len(tries)), More: more}
+	out := &CallHeaders{Request: scrubHeaders(l.in), Method: l.method, URL: scrubURL(l.url), Upstream: make([]UpstreamHeaders, 0, len(tries)), More: more}
 	for _, t := range tries {
 		u := UpstreamHeaders{Method: t.method, URL: scrubURL(t.url), Plugin: t.plugin, Request: scrubHeaders(t.sent),
 			Millis: t.took.Milliseconds(), Status: t.status, Proto: t.proto, Error: redact.Scrub(t.err)}
 		if t.got != nil {
 			u.Response = scrubHeaders(t.got)
+		}
+		if withContent {
+			u.RequestBodyOmitted = t.omit
+			if len(t.body) > 0 {
+				if json.Valid(t.body) {
+					u.RequestBody = string(redact.ScrubJSON(t.body))
+				} else {
+					u.RequestBodyOmitted = true
+				}
+			}
 		}
 		out.Upstream = append(out.Upstream, u)
 	}

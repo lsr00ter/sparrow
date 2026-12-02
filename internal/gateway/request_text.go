@@ -30,6 +30,7 @@ func (t *trace) dropBodies() {
 
 // withoutText is c without what its request and reply said.
 func withoutText(c Call) Call {
+	c.headers.forgetContent()
 	c.RequestBody, c.ResponseBody = "", ""
 	c.RequestTruncated, c.ResponseTruncated = false, false
 	c.maskIn = nil

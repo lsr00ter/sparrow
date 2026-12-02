@@ -46,6 +46,13 @@ func TestHiddenRequestTextIsNotKept(t *testing.T) {
 			if c.RequestBody != "" || c.ResponseBody != "" || c.maskIn != nil {
 				ring = true
 			}
+			if traffic := c.Traffic(); traffic != nil {
+				for _, u := range traffic.Upstream {
+					if u.RequestBody != "" {
+						ring = true
+					}
+				}
+			}
 		}
 		return
 	}
@@ -59,6 +66,8 @@ func TestHiddenRequestTextIsNotKept(t *testing.T) {
 	}
 	if c, ok := s.RouteCall(first); !ok || !strings.Contains(c.RequestBody, "the first secret question") {
 		t.Fatalf("shown: call %v %+v", ok, c)
+	} else if got := c.Traffic(); got == nil || len(got.Upstream) != 1 || !strings.Contains(got.Upstream[0].RequestBody, "the first secret question") {
+		t.Fatalf("shown: upstream body wasn't kept: %+v", got)
 	}
 
 	// turned off: what was kept goes at the next read

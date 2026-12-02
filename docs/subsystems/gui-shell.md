@@ -853,8 +853,11 @@ one (`wireHeadersView` in plugins/usage/page.js; `headers` in
 are taken by `headerLogged` in `Handler()` for every request that isn't a
 GET, HEAD or OPTIONS; what goes upstream by `rpmTransport`, under
 `s.client`, as it is sent (so a header Go's transport adds itself,
-`Accept-Encoding` or `Content-Length`, isn't there), and by
-`provider.SendsThroughPlugin` for an account served by a plugin, which is
+`Accept-Encoding` or `Content-Length`, isn't there); for As sent profiles,
+`profileUpstreamBegins` instead reads the serialized request head and final
+body from `asSentTransport` before it writes to TLS. This records the
+actual method, target, headers and status or connection error on the same
+call. Headers are also recorded by `provider.SendsThroughPlugin` for an account served by a plugin, which is
 shown as handed to the plugin: the plugin sends it on to its vendor with
 headers of its own that magpie doesn't see, and the view says so. A call
 keeps its first 8 upstream requests (`headerTriesMost`) and a count of the
@@ -869,7 +872,15 @@ secret-named query value (`?key=`) and its fragment (`scrubURL`). They live
 with the call in the 40-call ring, and the request archive keeps the
 upstream ones as `upstream` beside the request's and response's headers,
 masked the same way; magpie's own requests (System One's decision, a
-title, a search) keep none. See `TestRecentCallHeadersBothWays`,
+title, a search) keep none. When Show request content is on, the same
+on-demand panel shows a masked upstream request body under the headers of
+its attempt (`Call.Traffic`). Plain JSON previews share a 512 KiB budget
+per call. Oversized or invalid JSON is omitted so a partial value cannot
+leak through masking. Previews expire with the ring, are dropped when
+Show request content is off, and are not written to the archive. Ordinary
+HTTP copies only replayable bodies without consuming the live stream.
+The raw client-request export is unchanged. See
+`TestAsSentRecordsWhatTheHTTPSReceiverSaw`, `TestRecentCallHeadersBothWays`,
 `TestRecentCallHeadersEachTry`, `TestPluginHandOffHeaders`,
 `TestSecretHeaderRealNames` and `call-headers.test.cjs`.
 

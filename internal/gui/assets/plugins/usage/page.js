@@ -43,7 +43,7 @@ function wireHeadersView(h, open, toggle) {
 function wireHeadersGrid(h, withClient) {
   const grid = el("div", "call-details call-wire-grid");
   if (withClient) {
-    const client = headersPanel(t("From the client"), "", h.request);
+    const client = headersPanel(t("From the client"), h.method ? `${h.method} ${h.url || ""}`.trim() : "", h.request);
     client.classList.add("call-wire-wide");
     grid.append(client);
   }
@@ -56,6 +56,13 @@ function wireHeadersGrid(h, withClient) {
       headersPanel(u.plugin ? t("Handed to plugin {name}", { name: u.plugin }) : t("Sent upstream"), `${u.method} ${u.url}`, u.request),
       headersPanel(t("Upstream response"), u.error ? u.error : `${u.proto || "HTTP"} ${u.status} · ${ledTook(u.ms)}`, u.response),
     );
+    if (u.requestBody) {
+      const body = callBodyPanel("Upstream request body", u.requestBody);
+      body.classList.add("call-wire-wide");
+      grid.append(body);
+    } else if (u.requestBodyOmitted) {
+      grid.append(el("p", "call-wire-note", t("Upstream request body unavailable.")));
+    }
   }
   if (h.more) grid.append(el("p", "call-wire-note", t("{n} more requests upstream, not kept", { n: h.more })));
   if (plugin) grid.append(el("p", "call-wire-note", t("A plugin sends a request on to its vendor with headers of its own, which magpie doesn't see.")));

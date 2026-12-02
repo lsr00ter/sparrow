@@ -19,9 +19,10 @@ const assets = path.resolve(__dirname, "../assets");
 const now = new Date();
 const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 const headers = {
+  method: "POST", url: "/v1/messages?beta=true",
   request: { "User-Agent": ["claude-cli/2.1.0"], Authorization: ["[REDACTED]"], "Content-Type": ["application/json"] },
   upstream: [
-    { method: "POST", url: "https://api.example.com/v1/chat/completions", request: { Authorization: ["[REDACTED]"], "Content-Type": ["application/json"] }, ms: 812, status: 429, proto: "HTTP/2.0", response: { "Retry-After": ["3"], "X-Request-Id": ["req-UP-1"] } },
+    { method: "POST", url: "https://api.example.com/v1/chat/completions", request: { Authorization: ["[REDACTED]"], "Content-Type": ["application/json"] }, ms: 812, status: 429, proto: "HTTP/2.0", response: { "Retry-After": ["3"], "X-Request-Id": ["req-UP-1"] }, requestBody: '{"model":"outbound-fixture"}' },
     { method: "POST", url: "https://plugin.invalid/v1/messages", plugin: "cursor", request: { "X-Api-Key": ["[REDACTED]"] }, ms: 1200, status: 200, response: { "Content-Type": ["text/event-stream"] } },
     { method: "POST", url: "https://down.example.com/v1/chat/completions", request: {}, ms: 30, error: "dial tcp: connection refused" },
   ],
@@ -35,11 +36,11 @@ const route = (id, i, extra) => ({ id, seq: id, time: new Date(now.getTime() - (
 const routes = [route(101, 0), route(100, 1, { archive: day + "/abc100" })];
 
 const want = {
-  en: { toggle: "HTTP headers", client: "From the client", sent: "Sent upstream", plugin: "Handed to plugin cursor", answer: "Upstream response" },
-  zh: { toggle: "HTTP 头", client: "客户端发来的", sent: "发往上游", plugin: "交给插件 cursor", answer: "上游响应" },
-  "zh-TW": { toggle: "HTTP 標頭", client: "用戶端送來的", sent: "送往上游", plugin: "交給外掛 cursor", answer: "上游回應" },
-  ja: { toggle: "HTTP ヘッダー", client: "クライアントから", sent: "上流へ送信", plugin: "プラグイン cursor に渡した", answer: "上流の応答" },
-  de: { toggle: "HTTP-Header", client: "Vom Client", sent: "An den Anbieter gesendet", plugin: "An Plugin cursor übergeben", answer: "Antwort des Anbieters" },
+  en: { toggle: "HTTP headers", client: "From the client", sent: "Sent upstream", plugin: "Handed to plugin cursor", answer: "Upstream response", body: "Upstream request body" },
+  zh: { toggle: "HTTP 头", client: "客户端发来的", sent: "发往上游", plugin: "交给插件 cursor", answer: "上游响应", body: "上游请求正文" },
+  "zh-TW": { toggle: "HTTP 標頭", client: "用戶端送來的", sent: "送往上游", plugin: "交給外掛 cursor", answer: "上游回應", body: "上游請求本文" },
+  ja: { toggle: "HTTP ヘッダー", client: "クライアントから", sent: "上流へ送信", plugin: "プラグイン cursor に渡した", answer: "上流の応答", body: "上流へのリクエスト本文" },
+  de: { toggle: "HTTP-Header", client: "Vom Client", sent: "An den Anbieter gesendet", plugin: "An Plugin cursor übergeben", answer: "Antwort des Anbieters", body: "Anfrage-Body an den Anbieter" },
 };
 
 function serve(lang) {
@@ -105,8 +106,8 @@ async function shown(box) {
 }
 
 function checkPanels(w, { labels, text }) {
-  assert.deepEqual(labels, [w.client, w.sent, w.answer, w.plugin, w.answer, w.sent, w.answer]);
-  for (const s of ["User-Agent: claude-cli/2.1.0", "POST https://api.example.com/v1/chat/completions", "Authorization: [REDACTED]", "HTTP/2.0 429", "Retry-After: 3",
+  assert.deepEqual(labels, [w.client, w.sent, w.answer, w.body, w.plugin, w.answer, w.sent, w.answer]);
+  for (const s of ["POST /v1/messages?beta=true", "outbound-fixture", "User-Agent: claude-cli/2.1.0", "POST https://api.example.com/v1/chat/completions", "Authorization: [REDACTED]", "HTTP/2.0 429", "Retry-After: 3",
     "X-Request-Id: req-UP-1", "POST https://plugin.invalid/v1/messages", "X-Api-Key: [REDACTED]", "Content-Type: text/event-stream", "dial tcp: connection refused"]) assert(text.includes(s), `${s} in\n${text}`);
 }
 
