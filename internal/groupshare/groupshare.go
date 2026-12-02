@@ -38,6 +38,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // Site is where groups are shared. MAGPIE_SHARE_SITE moves it, as it
@@ -688,6 +689,7 @@ func ask(ctx context.Context, method, u, token string, body []byte, out any) (in
 	if err != nil {
 		return 0, err
 	}
+	useragent.Stamp(req)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

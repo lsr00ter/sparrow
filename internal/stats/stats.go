@@ -29,6 +29,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/update"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // Key is the Magpie project's key on PostHog: it can send events there and
@@ -136,6 +137,7 @@ func Send(ctx context.Context, version, what string, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	useragent.Stamp(req)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

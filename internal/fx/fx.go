@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // rateURL is a free, no-key endpoint that gives every currency's rate
@@ -196,7 +197,7 @@ func fetchLive(ctx context.Context) (Rate, error) {
 	if err != nil {
 		return Rate{}, err
 	}
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return Rate{}, err

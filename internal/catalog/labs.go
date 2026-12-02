@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // LabsPath is where Sync keeps models.dev's lab catalog (models.json),
@@ -68,7 +70,7 @@ func syncLabs(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return false, err

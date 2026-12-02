@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/source"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // A network that lets github.com through and nothing else (a company's
@@ -169,6 +170,7 @@ func githubTag(ctx context.Context, want string) (tag, notes, page string, files
 	if err != nil {
 		return
 	}
+	useragent.Stamp(req)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	res, aerr := source.Do(client, req)
 	if aerr == nil {
@@ -208,6 +210,7 @@ func githubTag(ctx context.Context, want string) (tag, notes, page string, files
 	if err != nil {
 		return
 	}
+	useragent.Stamp(pr)
 	pres, perr := source.Do(&c, pr)
 	if perr != nil {
 		err = fmt.Errorf("GitHub: %w", errors.Join(aerr, perr))
@@ -255,6 +258,7 @@ func githubSmall(ctx context.Context, tries ...smallTry) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		useragent.Stamp(req)
 		if try.accept != "" {
 			req.Header.Set("Accept", try.accept)
 		}

@@ -21,6 +21,7 @@ import (
 
 	"github.com/yetone/magpie/internal/ghtoken"
 	"github.com/yetone/magpie/internal/source"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // ---- which skills GitHub has changed --------------------------------------
@@ -171,7 +172,7 @@ var errOverCap = errors.New("over the most magpie reads")
 // a cut-off body handed to a caller, and no answer over cacheBody is kept.
 func apiGet(u string, max int64) ([]byte, int, bool, error) {
 	req, _ := http.NewRequest("GET", u, nil)
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	etags.Lock()
 	had, cached := etags.m[u]

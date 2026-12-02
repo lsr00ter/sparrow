@@ -38,6 +38,7 @@ import (
 	"github.com/yetone/magpie/internal/rosetta"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/source"
+	"github.com/yetone/magpie/internal/useragent"
 	"github.com/yetone/magpie/internal/winarm"
 )
 
@@ -193,6 +194,7 @@ func latestFrom(ctx context.Context, feed, lang string) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
+	useragent.Stamp(req)
 	res, err := source.Do(client, req)
 	if err != nil {
 		return nil, err
@@ -1521,6 +1523,7 @@ func fetch(ctx context.Context, a Asset, path string) error {
 		if err != nil {
 			return err
 		}
+		useragent.Stamp(req)
 		if have > 0 {
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
 		}

@@ -38,6 +38,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/source"
 	"github.com/yetone/magpie/internal/update"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // CLI is what magpie knows of an agent's command-line program.
@@ -720,7 +721,7 @@ var npmRegistry = "https://registry.npmjs.org/"
 func npmLatest(pkg string) (string, error) {
 	c := &http.Client{Timeout: 8 * time.Second}
 	req, _ := http.NewRequest("GET", npmRegistry+pkg+"/latest", nil)
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	req.Header.Set("Accept", "application/json")
 	resp, err := source.Do(c, req)
 	if err != nil {
@@ -773,7 +774,7 @@ func grokLatest() string {
 func channelVersion(url string) (string, error) {
 	c := &http.Client{Timeout: 8 * time.Second}
 	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	resp, err := source.Do(c, req)
 	if err != nil {
 		return "", err

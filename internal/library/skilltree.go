@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/source"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // ---- fetching only a repository's skills ----------------------------------
@@ -272,7 +273,7 @@ func fetchBlob(c *http.Client, src Source, path, sha, dst string, exec bool) err
 	token := false
 	get := func(u, accept string) (*http.Response, error) {
 		req, _ := http.NewRequest("GET", u, nil)
-		req.Header.Set("User-Agent", "magpie")
+		useragent.Stamp(req)
 		if accept != "" {
 			req.Header.Set("Accept", accept)
 		}

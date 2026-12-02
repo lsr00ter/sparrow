@@ -18,6 +18,7 @@ import (
 
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/source"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // dlState is a model's download under way, one at a time.
@@ -310,6 +311,7 @@ func get(ctx context.Context, url, part string, from int64, done *atomic.Int64) 
 	if err != nil {
 		return 0, err
 	}
+	useragent.Stamp(req)
 	if from > 0 {
 		req.Header.Set("Range", "bytes="+strconv.FormatInt(from, 10)+"-")
 	}

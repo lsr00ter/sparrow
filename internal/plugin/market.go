@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/source"
 	"github.com/yetone/magpie/internal/update"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // The plugin market: the plugins magpie suggests, from the community
@@ -291,7 +292,7 @@ func fetchJSONFrom(ctx context.Context, u string, limit int64, do func(*http.Cli
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	req.Header.Set("Accept", "application/json")
 	// GitHub's API is asked with the user's GitHub token, as the
 	// library's skills are: without one it answers an address 60

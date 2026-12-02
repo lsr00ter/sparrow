@@ -31,6 +31,7 @@ import (
 
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // The states a way out can be in.
@@ -204,6 +205,7 @@ func lookup(ctx context.Context, choice string, within time.Duration) Result {
 	if err != nil {
 		return Result{State: Unknown, At: now, Error: err.Error()}
 	}
+	useragent.Stamp(req)
 	resp, err := Client.Do(req)
 	if err != nil {
 		return Result{State: Unknown, At: now, Error: redactErr(err.Error(), choice)}

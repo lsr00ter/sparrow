@@ -35,6 +35,7 @@ import (
 	"github.com/yetone/magpie/internal/libc"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/stall"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // Base is where Anthropic publishes Claude Code's builds, as its installer
@@ -199,6 +200,7 @@ func get(ctx context.Context, url string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	useragent.Stamp(req)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -290,6 +292,7 @@ func downloadOnce(ctx context.Context, r Release, to string, progress func(int64
 	if err != nil {
 		return err
 	}
+	useragent.Stamp(req)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err

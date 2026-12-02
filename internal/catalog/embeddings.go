@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // EmbeddingsPath is where Sync keeps models.dev's v2 embedding models,
@@ -161,7 +163,7 @@ func syncEmbeddings(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return false, err

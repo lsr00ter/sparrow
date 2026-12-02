@@ -333,3 +333,20 @@ func TestFetchIconLeavesNoIdleConnection(t *testing.T) {
 		t.Fatal("the fetch's connection is still idle: its pool was not closed")
 	}
 }
+
+// An icon magpie fetches is a plain client's request: it goes as Hermes
+// Agent, not magpie or Go's own User-Agent.
+func TestFetchIconSendsHermesAgent(t *testing.T) {
+	var ua string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua = r.UserAgent()
+		w.Write([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"))
+	}))
+	defer srv.Close()
+	if _, err := fetchIcon(context.Background(), srv.Client(), srv.URL+"/logo.png"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(ua, "hermes-agent/") || !strings.Contains(ua, "(cli; ") {
+		t.Errorf("icon request went as %q", ua)
+	}
+}

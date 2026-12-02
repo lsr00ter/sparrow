@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/update"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // Discover's counts: how many computers use each plugin, and its likes.
@@ -88,6 +89,7 @@ func PluginCounts(ctx context.Context) (Board, error) {
 	if err != nil {
 		return Board{}, err
 	}
+	useragent.Stamp(req)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return Board{}, err
@@ -132,6 +134,7 @@ func post(ctx context.Context, path string, in any, out any) error {
 	if err != nil {
 		return err
 	}
+	useragent.Stamp(req)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

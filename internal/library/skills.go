@@ -28,6 +28,8 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/source"
 	"gopkg.in/yaml.v3"
+
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // Skill is a folder with a SKILL.md, kept in the library and linked into
@@ -1229,7 +1231,7 @@ func fetchWhole(src Source, name string) (string, error) {
 	c := &http.Client{Timeout: wholeTimeout}
 	get := func(u string) (*http.Response, bool, error) {
 		req, _ := http.NewRequest("GET", u, nil)
-		req.Header.Set("User-Agent", "magpie")
+		useragent.Stamp(req)
 		return doGitHub(req, func(r *http.Request) (*http.Response, error) { return source.DoOfficial(c, r) })
 	}
 	if tooBig.has(src) {

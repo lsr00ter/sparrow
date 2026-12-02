@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // fetchPartnersNow fetches the list as the background refresh does, and
@@ -34,7 +35,7 @@ func fetchPartnersNow() {
 
 func partnerFeedServer(t *testing.T, body *atomic.Value) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("User-Agent") != "magpie" {
+		if r.Header.Get("User-Agent") != useragent.Default() {
 			t.Errorf("User-Agent %q", r.Header.Get("User-Agent"))
 		}
 		_, _ = rw.Write([]byte(body.Load().(string)))

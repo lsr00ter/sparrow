@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // FaviconFor finds the site behind a provider's base URL and keeps its icon
@@ -269,8 +270,9 @@ func letterIcon(name string) (string, error) {
 }
 
 // iconUA names magpie to the sites icons are fetched from: some (deepseek.com)
-// turn Go's own User-Agent away with a 429.
-const iconUA = "magpie"
+// turn Go's own User-Agent away with a 429, and the Hermes Agent's is one
+// they serve (internal/useragent).
+var iconUA = useragent.Default()
 
 var (
 	linkTag  = lazyre.New(`(?is)<link\b[^>]*>`)

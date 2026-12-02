@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // PublicCatalogs are vendors whose /models, asked with a key, leaves out
@@ -47,7 +49,7 @@ func PublicDrawers(ctx context.Context, base string) []Model {
 		return nil
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil

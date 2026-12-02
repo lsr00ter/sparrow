@@ -23,6 +23,7 @@ import (
 
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/source"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // A release file is also checked against its GitHub build attestation
@@ -218,6 +219,7 @@ func fetchSiteBundles(ctx context.Context, u string) []json.RawMessage {
 	if err != nil {
 		return nil
 	}
+	useragent.Stamp(req)
 	c := *client
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	res, err := c.Do(req)
@@ -250,6 +252,7 @@ func fetchAttestations(ctx context.Context, digest string) ([]json.RawMessage, e
 	if err != nil {
 		return nil, errUnknown{err}
 	}
+	useragent.Stamp(req)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	res, err := source.Do(client, req)
 	if err != nil {

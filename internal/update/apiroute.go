@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/source"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // GitHub's API route to a release's file. github.com's download address
@@ -54,6 +55,7 @@ func apiRoute(ctx context.Context, a Asset) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	useragent.Stamp(req)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	res, err := source.Do(client, req)
 	if err != nil {

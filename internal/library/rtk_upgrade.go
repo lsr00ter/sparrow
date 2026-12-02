@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/source"
 	"github.com/yetone/magpie/internal/steady"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // rtk's version is kept up to date the way it was installed: Homebrew's
@@ -279,7 +280,7 @@ func latestRTK() (string, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	req, _ := http.NewRequest("HEAD", rtkReleases, nil)
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	if resp, err := source.Do(c, req); err == nil {
 		resp.Body.Close()
 		if _, tag, ok := strings.Cut(resp.Header.Get("Location"), "/releases/tag/"); ok {
@@ -289,7 +290,7 @@ func latestRTK() (string, error) {
 		}
 	}
 	req, _ = http.NewRequest("GET", rtkReleasesAPI, nil)
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, _, err := doGitHub(req, func(r *http.Request) (*http.Response, error) { return source.Do(c, r) })
 	if err != nil {
@@ -531,7 +532,7 @@ func rtkFetch(url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	c := &http.Client{Timeout: 5 * time.Minute}
 	resp, err := source.DoOfficial(c, req)
 	if err != nil {

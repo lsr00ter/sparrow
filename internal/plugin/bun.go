@@ -28,6 +28,7 @@ import (
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/source"
 	"github.com/yetone/magpie/internal/stall"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // BunVersion is the Bun magpie downloads to run plugins with the first
@@ -374,6 +375,7 @@ func getURLOnce(ctx context.Context, url string, limit int64, mirror bool) (b []
 	if err != nil {
 		return nil, err
 	}
+	useragent.Stamp(req)
 	// Bun's newest release is asked of GitHub's API: with the user's
 	// GitHub token, as every request magpie makes to it is (#1942)
 	res, _, err := ghtoken.Do(req, githubAPI, func(r *http.Request) (*http.Response, error) {

@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // Settings › Proxy's Test (#2076, c4ex): whether the proxy in force is the
@@ -97,6 +98,7 @@ func throughLeg(ctx context.Context, client *http.Client) proxyLeg {
 	if err != nil {
 		return leg
 	}
+	useragent.Stamp(req)
 	if p, err := netproxy.Func(req); err == nil && p != nil {
 		leg.Proxied = connectedTo(ctx, remote, p)
 	}
@@ -148,6 +150,7 @@ func traceLeg(ctx context.Context, client *http.Client) proxyLeg {
 	if err != nil {
 		return proxyLeg{Error: err.Error()}
 	}
+	useragent.Stamp(req)
 	resp, err := client.Do(req)
 	if err != nil {
 		// a proxy's password can be in the error's URL

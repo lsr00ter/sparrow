@@ -25,6 +25,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // Model is one entry the picker can offer.
@@ -969,7 +970,7 @@ func syncLock(ctx context.Context, onlyIfMissing bool) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "magpie")
+	useragent.Stamp(req)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err

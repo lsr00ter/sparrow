@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // Vendor is a vendor whose status page magpie knows.
@@ -234,6 +236,7 @@ func read(v Vendor) Status {
 		return s
 	}
 	req.Header.Set("Accept", "application/json")
+	useragent.Stamp(req)
 	res, err := client().Do(req)
 	if err != nil {
 		s.Error = err.Error()

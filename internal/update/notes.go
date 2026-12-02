@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/source"
+	"github.com/yetone/magpie/internal/useragent"
 )
 
 // Note is one release's notes, as the app shows them after an update.
@@ -118,6 +119,7 @@ func siteNotes(ctx context.Context, q url.Values, lang string) ([]Note, error) {
 	if err != nil {
 		return nil, err
 	}
+	useragent.Stamp(req)
 	res, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -161,6 +163,7 @@ func githubNotes(ctx context.Context, q url.Values, lang string) ([]Note, error)
 		if err != nil {
 			return nil, err
 		}
+		useragent.Stamp(req)
 		req.Header.Set("Accept", "application/vnd.github+json")
 		list, err := releasePage(req)
 		if err != nil {
