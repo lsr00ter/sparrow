@@ -58,10 +58,17 @@ func TestServingWorkWaitsForTheOtherMagpie(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("the second gateway answered %d while the first served", resp.StatusCode)
 	}
-	// many retries' worth: its work hasn't begun
+	// many retries' worth: its work hasn't begun, and never did beside the
+	// first one's. What is checked here and not after the handover: the lock
+	// is let go as the old gateway's context ends (serving.go), before the
+	// loops it cancelled have returned, so the new one's work may begin while
+	// the old one's is still unwinding
 	time.Sleep(30 * servingRetry)
 	if n := began.Load(); n != 1 {
 		t.Fatalf("the serving work began %d times with the first gateway still serving", n)
+	}
+	if m := most.Load(); m != 1 {
+		t.Fatalf("the serving work ran in %d gateways at once", m)
 	}
 
 	stopOld()
@@ -69,9 +76,6 @@ func TestServingWorkWaitsForTheOtherMagpie(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the second gateway's work to begin once the first ended", func() bool { return began.Load() == 2 })
-	if m := most.Load(); m != 1 {
-		t.Fatalf("the serving work ran in %d gateways at once", m)
-	}
 	stopNext()
 	if err := <-nextDone; err != nil {
 		t.Fatal(err)

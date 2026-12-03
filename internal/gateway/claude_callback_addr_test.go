@@ -83,7 +83,10 @@ func TestClaudeToolCallbackOnANonLoopbackAddress(t *testing.T) {
 		t.Fatalf("no call: %s\n%s", rec.Body, h.read())
 	}
 	id := res.Content[len(res.Content)-1].ID
-	for deadline := time.Now().Add(10 * time.Second); ; {
+	// a real Claude Code starts here, and its helper calls back: a minute,
+	// since a loaded machine takes seconds to start the CLI and its MCP
+	// handshake (10s was exceeded on one)
+	for deadline := time.Now().Add(time.Minute); ; {
 		s.subscription.mu.Lock()
 		waits := s.subscription.calls[id] != nil
 		s.subscription.mu.Unlock()

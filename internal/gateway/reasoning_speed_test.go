@@ -230,6 +230,14 @@ func TestMixedRedactedReasoning(t *testing.T) {
 }
 
 func TestReasoningPacingEdges(t *testing.T) {
+	// the clock is held: the fixtures sit a millisecond either side of the
+	// 100ms a reasoning delta must span to be paced, and a loaded machine's
+	// own delay between two reads of the clock would carry the first over it
+	// (ttftNow in ttft.go)
+	at := time.Now()
+	old := ttftNow
+	ttftNow = func() time.Time { return at }
+	t.Cleanup(func() { ttftNow = old })
 	thought := []byte(`data: {"choices":[{"delta":{"reasoning_content":"thought"}}]}` + "\n\n")
 	tool := []byte(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]}}]}` + "\n\n")
 	for _, c := range []struct {
@@ -240,16 +248,16 @@ func TestReasoningPacingEdges(t *testing.T) {
 		{"below 100ms", 99 * time.Millisecond, false}, {"100ms", 100 * time.Millisecond, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := firstToken{start: time.Now().Add(-time.Second)}
+			f := firstToken{start: at.Add(-time.Second)}
 			f.see(thought)
-			f.start = time.Now().Add(-f.reasoning - c.gap)
+			f.start = at.Add(-f.reasoning - c.gap)
 			f.see(thought)
 			if got := f.reasoningMs() > 0; got != c.want {
 				t.Fatalf("paced=%v; want %v", got, c.want)
 			}
 		})
 	}
-	f := firstToken{start: time.Now().Add(-time.Second)}
+	f := firstToken{start: at.Add(-time.Second)}
 	f.see(tool)
 	f.start = f.start.Add(-time.Second)
 	f.see(thought)
@@ -260,7 +268,7 @@ func TestReasoningPacingEdges(t *testing.T) {
 		t.Fatalf("a tool-first turn's window starts at its later reasoning: %d < %d", got, f.first.Milliseconds())
 	}
 	// Two writes after a long quiet start still form a burst below the decode minimum.
-	f = firstToken{start: time.Now().Add(-14 * time.Second)}
+	f = firstToken{start: at.Add(-14 * time.Second)}
 	f.see(thought)
 	f.see(thought)
 	if f.reasoningMs() != 0 {

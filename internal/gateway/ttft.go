@@ -19,6 +19,11 @@ import (
 // that is all tool calls has no text to wait for.
 const firstMost = 8 << 20
 
+// ttftNow is the clock a reply's first tokens are read on; a test holds it,
+// so what it checks doesn't rest on how fast a loaded machine gets to it
+// (rpmNow in rpm.go, #1791).
+var ttftNow = time.Now
+
 // firstToken times a stream's first content and first text from start,
 // and when the rest of its content came (flowMs).
 type firstToken struct {
@@ -93,7 +98,7 @@ func (f *firstToken) see(b []byte) {
 		return
 	}
 	f.pend = append(f.pend, b...)
-	d := max(time.Since(f.start), time.Millisecond)
+	d := max(ttftNow().Sub(f.start), time.Millisecond)
 	for !f.off {
 		end := eventEnd(f.pend)
 		if end < 0 {
