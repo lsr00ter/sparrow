@@ -17,9 +17,10 @@ import (
 // every turn: 4% of a day's input read from the cache, against 96–99%
 // without the line (#1600, justrun1983). It goes on only to a Claude model
 // asked on Anthropic's Messages API (Anthropic's own, a relay's, Bedrock's),
-// as Claude Code sent it. The Claude subscription's run sends its own
-// (withoutBillingHeader), and another magpie decides for the provider it
-// picks.
+// as Claude Code sent it, and to any model whose route goes out as Claude
+// Code's wire (Provider.AsSent, as_sent_body.go). The Claude subscription's
+// run sends its own (withoutBillingHeader), and another magpie decides for
+// the provider it picks.
 //
 // A Gemini CLI sign-in goes without it too: Code Assist was sent it as
 // Gemini's first system words, so Gemini's implicit cache, which needs the
@@ -48,6 +49,16 @@ func keepsBillingLine(to provider.Protocol, model, wire string) bool {
 func dropsBillingLine(p provider.Provider, to provider.Protocol, model, wire string) bool {
 	if to == provider.CodeAssist {
 		return accountAgent(p) == "gemini"
+	}
+	if p.AsSentFor(model) == provider.AsSentClaude {
+		// the route goes out as Claude Code's wire, which opens its system
+		// with this line: it is what the client wrote, and a body without
+		// it under that head is the one a relay serving Claude Code alone
+		// reads as another client's. The model being a vendor's is no
+		// reason to cut it here: the route asked for Claude Code's body,
+		// and canonClaude puts the line back when the caller had none
+		// (as_sent_body.go)
+		return false
 	}
 	return !p.IsRemoteMagpie() && !keepsBillingLine(to, model, wire)
 }

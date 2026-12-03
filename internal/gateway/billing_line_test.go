@@ -281,3 +281,28 @@ func TestBillingLineCodeAssistOthers(t *testing.T) {
 		t.Fatal("Gemini CLI's line kept")
 	}
 }
+
+// A route that goes out as Claude Code's wire opens its system with the
+// billing line and says what it is after it: the line stays there whatever
+// the model is, because the head magpie sends names a build whose body the
+// relay serving it reads as its own client's. A model's own profile keeps it
+// for that model alone, and a route with no profile is asked a vendor's model
+// as before, without it (#1600).
+func TestBillingLineKeptForClaudeCodesWire(t *testing.T) {
+	claude := asSentRelay(provider.AsSentClaude)
+	if dropsBillingLine(claude, provider.Anthropic, "google/gemini-4-neon", "google/gemini-4-neon") {
+		t.Fatal("a Claude Code route's line dropped for a vendor's model")
+	}
+	one := asSentRelay("")
+	one.AsSentModels = map[string]string{"google/gemini-4-neon": provider.AsSentClaude}
+	if dropsBillingLine(one, provider.Anthropic, "google/gemini-4-neon", "google/gemini-4-neon") {
+		t.Fatal("a model's own Claude Code route dropped its line")
+	}
+	if !dropsBillingLine(one, provider.Anthropic, "google/gemini-4-pro", "google/gemini-4-pro") {
+		t.Fatal("a model with no profile of its own kept the line")
+	}
+	plain := asSentRelay("")
+	if !dropsBillingLine(plain, provider.Anthropic, "google/gemini-4-neon", "google/gemini-4-neon") {
+		t.Fatal("a route with no profile kept the line")
+	}
+}

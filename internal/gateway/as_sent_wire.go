@@ -93,6 +93,33 @@ func codexHeadTemplate() *headTemplate {
 	return codexHead
 }
 
+// claudeClient is the build and the entrypoint the captured head runs as,
+// read off its User-Agent: claude-cli/2.1.332 (external, sdk-cli). The body's
+// billing line names the same pair (claudeSystem, as_sent_body.go), and both
+// come from this one capture so a refreshed head carries a body that agrees
+// with it rather than a head from one build over a body from another.
+func claudeClient() (version, entrypoint string) {
+	ua := ""
+	for _, l := range claudeHeadTemplate().lines {
+		if strings.EqualFold(l[0], "user-agent") {
+			ua = l[1]
+			break
+		}
+	}
+	rest, ok := strings.CutPrefix(ua, "claude-cli/")
+	if !ok {
+		return "", ""
+	}
+	version, rest, _ = strings.Cut(rest, " ")
+	inside, ok := strings.CutPrefix(rest, "(")
+	if !ok {
+		return version, ""
+	}
+	inside, _, _ = strings.Cut(inside, ")")
+	_, entrypoint, _ = strings.Cut(inside, ", ")
+	return version, strings.TrimSpace(entrypoint)
+}
+
 // asSentTransport sends a provider's requests in its route's own shape.
 //
 // The profile is read per request, from the route the gateway put on its
