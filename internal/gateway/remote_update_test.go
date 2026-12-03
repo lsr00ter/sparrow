@@ -158,6 +158,13 @@ func TestRemoteMagpieAskedToFollow(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := setUpdater(t, provider.RemoteUpdate{State: "updating"})
+	// automatic updates on, as a file that chose them says: they are off
+	// by default, and off here asks no remote anything
+	on := settings.Load()
+	on.NoAutoUpdate = false
+	if err := settings.Save(on); err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(lanGuard(New().Handler()))
 	defer srv.Close()
 	ctx := context.Background()

@@ -78,7 +78,7 @@ func TestUpdateAutoCmd(t *testing.T) {
 	if err := updateCmd([]string{"update", "auto"}); err != nil {
 		t.Fatal(err)
 	}
-	if s := settings.Load(); s.NoAutoUpdate || s.UpdateEvery != 360 {
+	if s := settings.Load(); !s.NoAutoUpdate || s.UpdateEvery != 360 {
 		t.Fatalf("default: off %v, every %d", s.NoAutoUpdate, s.UpdateEvery)
 	}
 	if err := updateCmd([]string{"update", "auto", "off", "30m"}); err != nil {

@@ -47,7 +47,8 @@ func TestUpdateAskedByAnotherMagpie(t *testing.T) {
 			t.Fatalf("%+v: a restart waits", s)
 		}
 	}
-	if err := settings.Save(settings.Settings{}); err != nil {
+	// updates on, as a file that chose it says (the default is off)
+	if err := settings.Save(settings.Settings{UpdateSettled: true}); err != nil {
 		t.Fatal(err)
 	}
 

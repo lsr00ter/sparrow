@@ -667,10 +667,16 @@ type Settings struct {
 	UpdateSkip   string `json:"updateSkip,omitempty"`
 	// NoAutoUpdate stops magpie asking for a newer version by itself, and
 	// so downloading one (#472): only Settings' Check, or magpie update,
-	// asks then. UpdateEvery is how often it asks otherwise, in minutes:
-	// one of UpdateEveries, 0 for every six hours.
+	// asks then. On, and the check off, by default: an install nobody
+	// chose for asks nothing. UpdateEvery is how often it asks otherwise,
+	// in minutes: one of UpdateEveries, 0 for every six hours.
 	NoAutoUpdate bool `json:"noAutoUpdate,omitempty"`
-	UpdateEvery  int  `json:"updateEvery,omitempty"`
+	// UpdateSettled says this file was read by a magpie whose default is
+	// NoAutoUpdate on. A file written before that holds no noAutoUpdate to
+	// tell "never chose" from "chose on", so one without this marker is
+	// read as off, and a choice saved after it sticks (settleUpdate).
+	UpdateSettled bool `json:"updateSettled,omitempty"`
+	UpdateEvery   int  `json:"updateEvery,omitempty"`
 	// NoAutoDownload has a check, by the clock or Settings' Check, only
 	// say a newer version is out (with its notes and size) rather than
 	// download it (#2296): a metered network or a proxy billed by traffic
@@ -2044,6 +2050,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.Window, s.Proxy, s.Port, s.Dock, s.DockWindow, s.Lightweight = cur.Window, cur.Proxy, cur.Port, cur.Dock, cur.DockWindow, cur.Lightweight
 	s.GPURendering = cur.GPURendering
 	s.DockNever, s.DockSettled = cur.DockNever, cur.DockSettled
+	s.UpdateSettled = cur.UpdateSettled // whether this file was read as this build reads it
 	s.ProxyCustom, s.Proxies, s.ProxyNames = cur.ProxyCustom, cur.Proxies, cur.ProxyNames
 	s.PluginProxy, s.PluginProxyCustom = cur.PluginProxy, cur.PluginProxyCustom
 	s.UpdateProxy, s.UpdateProxyCustom = cur.UpdateProxy, cur.UpdateProxyCustom
@@ -2350,11 +2357,10 @@ func loadChecked() (Settings, error) {
 	b, err := through("settings", Path(), func(b []byte) ([]byte, error) { return b, nil })
 	if err != nil {
 		if os.IsNotExist(err) {
-			// a new install: With window is its default
-			s.DockSettled = true
-			return s.normal(), nil
+			// a new install: Defaults, as `magpie settings list` shows them
+			return Defaults(), nil
 		}
-		return s.settleDock().normal(), fmt.Errorf("could not read settings at %s: %w", Path(), err)
+		return s.settleDock().settleUpdate().normal(), fmt.Errorf("could not read settings at %s: %w", Path(), err)
 	}
 	return parse(b)
 }
@@ -2363,7 +2369,7 @@ func loadChecked() (Settings, error) {
 // what `magpie settings list` shows as each one's default, and what
 // `magpie settings reset` puts back.
 func Defaults() Settings {
-	return Settings{DockSettled: true}.normal()
+	return Settings{DockSettled: true, UpdateSettled: true, NoAutoUpdate: true}.normal()
 }
 
 // settleDock reads a Dock choice written before With window was the
@@ -2376,6 +2382,18 @@ func (s Settings) settleDock() Settings {
 		s.DockNever = true
 	}
 	s.DockSettled = true
+	return s
+}
+
+// settleUpdate reads a file written before magpie stopped asking for a
+// newer version by itself (UpdateSettled unset) as this build's default:
+// no check, until Settings or `magpie update auto on` asks for one.
+func (s Settings) settleUpdate() Settings {
+	if s.UpdateSettled {
+		return s
+	}
+	s.NoAutoUpdate = true
+	s.UpdateSettled = true
 	return s
 }
 
@@ -2408,7 +2426,7 @@ func parse(b []byte) (Settings, error) {
 	parses.Add(1)
 	perr := json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &s)
 	if perr == nil {
-		s = s.settleDock()
+		s = s.settleDock().settleUpdate()
 		// only what parsed whole is kept: a last good generation read in
 		// its place is read again, as is a file that can't be read at all
 		parsed.Lock()
@@ -2424,7 +2442,7 @@ func parse(b []byte) (Settings, error) {
 	} else if len(bytes.TrimSpace(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")))) != 0 {
 		err = fmt.Errorf("could not read settings at %s: %w", Path(), perr)
 	}
-	return s.settleDock().normal(), err
+	return s.settleDock().settleUpdate().normal(), err
 }
 
 // parses counts settings.json's parses (Parses).

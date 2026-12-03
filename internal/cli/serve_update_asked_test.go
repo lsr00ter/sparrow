@@ -53,13 +53,14 @@ func TestServeUpdateAsked(t *testing.T) {
 	if got := ask("v0.1.100"); got.State != "current" {
 		t.Fatalf("same version: %+v", got)
 	}
-	if err := settings.Save(settings.Settings{NoAutoUpdate: true}); err != nil {
+	if err := settings.Save(settings.Settings{NoAutoUpdate: true, UpdateSettled: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := ask("v0.1.200"); got.State != "off" {
 		t.Fatalf("updates off: %+v", got)
 	}
-	if err := settings.Save(settings.Settings{}); err != nil {
+	// updates on, as a file that chose it says (the default is off)
+	if err := settings.Save(settings.Settings{UpdateSettled: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := serveUpdateAsked(nil)("v0.1.200"); got.State != "unsupported" || got.Why != "not-writable" {
