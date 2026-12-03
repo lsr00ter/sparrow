@@ -1,13 +1,18 @@
 package gateway
 
 import (
+	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tidwall/gjson"
 
@@ -296,29 +301,37 @@ func TestAsSentUnder(t *testing.T) {
 	}
 }
 
-// TestNewAsSentTransportOnlyForTheNamedProfiles: magpie's own head, a
-// retired value and auto all leave the transport alone, and a model's own
-// profile installs it just as the provider's does.
-func TestNewAsSentTransportOnlyForTheNamedProfiles(t *testing.T) {
+// TestNewAsSentTransportOnlyWhereAWireCanBeWorn: a named profile installs the
+// transport, its own or a model's, and the default installs it where a
+// client's wire can be carried, which a plain-http endpoint and a provider
+// that names magpie's own head cannot.
+func TestNewAsSentTransportOnlyWhereAWireCanBeWorn(t *testing.T) {
+	plain := asSentRelay("")
+	plain.Anthropic, plain.Responses, plain.Chat = "http://relay.example", "http://relay.example/v1", "http://relay.example/v1"
 	for _, c := range []struct {
 		asSent string
-		models map[string]string
+		model  map[string]string
+		p      *provider.Provider
 		want   bool
 	}{
 		{asSent: provider.AsSentClaude, want: true},
 		{asSent: provider.AsSentCodex, want: true},
 		{asSent: provider.AsSentMagpie, want: false},
-		{asSent: provider.AsSentClient, want: false},
-		{asSent: provider.AsSentOn, want: false},
+		{asSent: provider.AsSentClient, want: true},
+		{asSent: provider.AsSentOn, want: true},
 		{asSent: provider.AsSentOff, want: false},
-		{asSent: "", want: false},
-		{asSent: "", models: map[string]string{"m": provider.AsSentCodex}, want: true},
-		{asSent: "", models: map[string]string{"m": provider.AsSentMagpie}, want: false},
+		{asSent: "", want: true},
+		{asSent: "", model: map[string]string{"m": provider.AsSentCodex}, want: true},
+		{asSent: "", model: map[string]string{"m": provider.AsSentMagpie}, want: true},
+		{asSent: "", p: &plain, want: false},
 	} {
 		p := asSentRelay(c.asSent)
-		p.AsSentModels = c.models
+		if c.p != nil {
+			p = *c.p
+		}
+		p.AsSentModels = c.model
 		if got := newAsSentTransport(p, nil) != nil; got != c.want {
-			t.Errorf("%q %v: transport = %v, want %v", c.asSent, c.models, got, c.want)
+			t.Errorf("%q %v %s: transport = %v, want %v", c.asSent, c.model, p.Anthropic, got, c.want)
 		}
 	}
 }
@@ -346,6 +359,206 @@ func TestRoundTripLeavesOtherRequestsAlone(t *testing.T) {
 	}
 	if got := req.Header.Get("User-Agent"); got != "pi/1.2" {
 		t.Fatalf("the request was rewritten on its way to another host: %q", got)
+	}
+}
+
+// TestDefaultWearsItsClientsWire is the way out for a route with no profile
+// of its own: the head the client sent goes on — its User-Agent, its betas,
+// its timeout, its own lines — with only the provider's credential in place
+// of the client's, and the body the relay carries stays the client's own,
+// not rebuilt in another identity.
+func TestDefaultWearsItsClientsWire(t *testing.T) {
+	type seen struct {
+		head   http.Header
+		body   string
+		uri    string
+		length int64
+	}
+	heard := make(chan seen, 1)
+	vendor := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		heard <- seen{r.Header.Clone(), string(b), r.RequestURI, r.ContentLength}
+		w.WriteHeader(http.StatusOK)
+		io.WriteString(w, `{}`)
+	}))
+	defer vendor.Close()
+	dialer := &tls.Dialer{Config: vendor.Client().Transport.(*http.Transport).TLSClientConfig.Clone()}
+	dial := func(ctx context.Context, _, host, port string) (net.Conn, error) {
+		return dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+	}
+	// the client's own body: a billing line that names the CLI's entrypoint
+	// and a {role:"system"} message, both of which a build of magpie's
+	// would rewrite and fold
+	const body = `{"model":"m1","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.332; cc_entrypoint=cli;","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"system","content":"SessionStart hook additional context: hi"},{"role":"user","content":[{"type":"text","text":"hello"}]}]}`
+	for _, c := range []struct {
+		name   string
+		wire   string
+		ua     string
+		origin string
+		target string
+		query  string
+	}{
+		{"Claude Code", provider.AsSentClaude, "claude-cli/9.9.9 (external, cli)", "pi", "/v1/messages", "beta=true"},
+		{"Codex", provider.AsSentCodex, "codex_cli_rs/9.9.9 (Mac OS 27; arm64)", "codex_exec", "/v1/responses", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := asSentRelay("")
+			p.Anthropic, p.Responses = vendor.URL, vendor.URL+"/v1"
+			client := clientRequest(vendor.URL + c.target)
+			client.URL.RawQuery = c.query
+			client.Header.Set("User-Agent", c.ua)
+			client.Header.Set("Originator", c.origin)
+			client.Header.Set("Authorization", "Bearer client-key")
+			client.Header.Set("Anthropic-Beta", "claude-code-20250219,effort-2025-11-24")
+			client.Header.Set("X-Stainless-Timeout", "600")
+			client.Header.Set("X-Client-Trace", "trace-1")
+			client.Header.Set("Cookie", "session=magpie")
+			client.Header.Set("Connection", "keep-alive")
+			// what a proxy or a forwarding magpie said of the caller, never
+			// the client's own lines
+			client.Header.Set("X-Forwarded-For", "203.0.113.9")
+			client.Header.Set("Tailscale-User-Login", "someone@example.com")
+			client.Header.Set("X-Magpie-Session", "session-1")
+
+			ctx := withAsSentWire(withClientSent(t.Context(), client), p, c.wire)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, vendor.URL+c.target, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("X-Api-Key", p.Key)
+			res, err := (&asSentTransport{p: p}).roundTrip(req, dial)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			io.Copy(io.Discard, res.Body)
+			s := <-heard
+
+			if got := s.head.Get("User-Agent"); got != c.ua {
+				t.Errorf("User-Agent = %q, want the client's own %q", got, c.ua)
+			}
+			if got := s.head.Get("Originator"); got != c.origin {
+				t.Errorf("Originator = %q, want %q", got, c.origin)
+			}
+			if got := s.head.Get("Anthropic-Beta"); got != "claude-code-20250219,effort-2025-11-24" {
+				t.Errorf("Anthropic-Beta = %q, want the client's own", got)
+			}
+			if got := s.head.Get("X-Stainless-Timeout"); got != "600" {
+				t.Errorf("X-Stainless-Timeout = %q, want the client's own 600", got)
+			}
+			if got := s.head.Get("X-Client-Trace"); got != "trace-1" {
+				t.Errorf("X-Client-Trace = %q, want the client's own", got)
+			}
+			if got := s.head.Get("Cookie"); got != "" {
+				t.Errorf("the client's cookie went to the vendor: %q", got)
+			}
+			for _, name := range []string{"X-Forwarded-For", "Tailscale-User-Login", "X-Magpie-Session"} {
+				if got := s.head.Get(name); got != "" {
+					t.Errorf("what a proxy or another magpie said (%s) went to the vendor: %q", name, got)
+				}
+			}
+			if got := s.head.Get("Authorization"); got != "" {
+				t.Errorf("the client's credential went to the vendor: %q", got)
+			}
+			if got := s.head.Get("X-Api-Key"); got != p.Key {
+				t.Errorf("X-Api-Key = %q, want the provider's %q", got, p.Key)
+			}
+			if s.body != body {
+				t.Errorf("the body was rebuilt, want the client's own:\n got %s\nwant %s", s.body, body)
+			}
+			if s.length != int64(len(body)) {
+				t.Errorf("Content-Length = %d, want %d", s.length, len(body))
+			}
+			wantURI := c.target
+			if c.query != "" {
+				wantURI += "?" + c.query
+			}
+			if s.uri != wantURI {
+				t.Errorf("request target = %q, want %q", s.uri, wantURI)
+			}
+		})
+	}
+
+	// a route that names its own wire sends that one, whatever the client
+	// sent: the template's identity, never the client's lines
+	t.Run("pinned", func(t *testing.T) {
+		p := asSentRelay(provider.AsSentClaude)
+		p.Anthropic = vendor.URL
+		client := clientRequest(vendor.URL + "/v1/messages?beta=true")
+		client.Header.Set("User-Agent", "claude-cli/9.9.9 (external, cli)")
+		client.Header.Set("X-Client-Trace", "trace-1")
+		ctx := withAsSentRoute(withClientSent(t.Context(), client), provider.AsSentClaude)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, vendor.URL+"/v1/messages", strings.NewReader(`{"model":"m1"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Api-Key", p.Key)
+		res, err := (&asSentTransport{p: p}).roundTrip(req, dial)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		io.Copy(io.Discard, res.Body)
+		s := <-heard
+		if got := s.head.Get("User-Agent"); got != "claude-cli/2.1.332 (external, sdk-cli)" {
+			t.Errorf("User-Agent = %q, want the pinned profile's own", got)
+		}
+		if got := s.head.Get("X-Client-Trace"); got != "" {
+			t.Errorf("the client's X-Client-Trace leaked into a pinned head: %q", got)
+		}
+	})
+
+	// a client magpie holds no wire for goes as magpie's build, through the
+	// transport underneath
+	var went *http.Request
+	base := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		went = req
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header), Request: req}, nil
+	})
+	p := asSentRelay("")
+	req := clientRequest(p.Anthropic + "/v1/messages")
+	res, err := (&asSentTransport{p: p, base: base}).roundTrip(req, dial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if went == nil || went.Header.Get("User-Agent") != "pi/1.2" {
+		t.Fatalf("another client's request was rewritten: %v", went)
+	}
+}
+
+// TestAWireRequestPaysTheMinute: the wire dials the connection itself, past
+// the transport that keeps the provider's minute (rpm.go). It still counts
+// there before it dials, and with no room left it waits no connection of its
+// own: dialing anyway would be one request a minute the vendor never agreed
+// to.
+func TestAWireRequestPaysTheMinute(t *testing.T) {
+	shortMinute(t, 400*time.Millisecond, 20*time.Millisecond)
+	p := asSentRelay("")
+	p.MaxRPM = 1
+	s := &Server{}
+	if _, err := s.rpms.wait(t.Context(), rpmPlaces(p, meterWho(p)), rpmWait(p)); err != nil {
+		t.Fatal(err)
+	}
+	ctx := withAsSentWire(s.metered(t.Context(), p, ""), p, provider.AsSentCodex)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.Responses+"/responses",
+		strings.NewReader(`{"model":"m1","input":"hi"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+p.Key)
+	dialed := false
+	dial := func(context.Context, string, string, string) (net.Conn, error) {
+		dialed = true
+		return nil, errors.New("dialed with no room in the minute")
+	}
+	_, err = (&asSentTransport{p: p}).roundTrip(req, dial)
+	var e *errRPM
+	if !errors.As(err, &e) {
+		t.Fatalf("err = %v, want the minute's wait", err)
+	}
+	if dialed {
+		t.Error("the request dialed with no room in the minute")
 	}
 }
 

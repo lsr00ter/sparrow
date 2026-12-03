@@ -72,6 +72,14 @@ func TestOpenCodeGoSessionPerConversation(t *testing.T) {
 	f := &fakeOpenCode{sessions: map[string][]string{}}
 	s := New()
 	s.client = &http.Client{Transport: f}
+	// A Codex turn to OpenCode's API leaves on Codex's own head and hello
+	// now (as_sent_wire.go), over a connection it dials itself: the fake
+	// above would be left unasked, and the real opencode.ai asked instead.
+	// What this test watches is the session each request names, so the wire
+	// is off and every request takes the transport underneath.
+	wire := provider.WireTransport
+	provider.WireTransport = nil
+	t.Cleanup(func() { provider.WireTransport = wire })
 	// a Codex turn: its environment message first, the same in every
 	// conversation opened in one folder, then the task
 	turn := func(path, model, task string, h http.Header, cacheKey string) {

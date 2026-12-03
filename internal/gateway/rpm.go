@@ -335,21 +335,35 @@ func (s *Server) paidFor(ctx context.Context, p provider.Provider, who string) c
 type rpmTransport struct{ next http.RoundTripper }
 
 func (t rpmTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if tk, ok := r.Context().Value(rpmKey{}).(*rpmTicket); ok && !tk.paid.CompareAndSwap(true, false) {
-		if _, err := tk.l.wait(r.Context(), tk.places, tk.longest); err != nil {
-			if r.Body != nil {
-				r.Body.Close()
-			}
-			var e *errRPM
-			if errors.As(err, &e) {
-				return nil, fmt.Errorf("%s: %w", tk.who, err)
-			}
-			return nil, err
+	if err := chargeRPM(r); err != nil {
+		if r.Body != nil {
+			r.Body.Close()
 		}
+		return nil, err
 	}
 	// its headers, both ways, for the call it is for (wire_headers.go)
 	done := upstreamBegins(r, "")
 	res, err := t.next.RoundTrip(r)
 	done(res, err)
 	return res, err
+}
+
+// chargeRPM waits for room in every minute r counts in, and counts it there:
+// what rpmTransport does before it sends, for a request a wire dials itself
+// (as_sent_wire.go), past this transport and the minute it keeps. A request
+// with no ticket, or one the forward loop paid for already, waits for
+// nothing.
+func chargeRPM(r *http.Request) error {
+	tk, ok := r.Context().Value(rpmKey{}).(*rpmTicket)
+	if !ok || tk.paid.CompareAndSwap(true, false) {
+		return nil
+	}
+	if _, err := tk.l.wait(r.Context(), tk.places, tk.longest); err != nil {
+		var e *errRPM
+		if errors.As(err, &e) {
+			return fmt.Errorf("%s: %w", tk.who, err)
+		}
+		return err
+	}
+	return nil
 }

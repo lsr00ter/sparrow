@@ -276,14 +276,16 @@ type providerJSON struct {
 	// of a key, so the editor offers it
 	PassErrors      bool `json:"passErrors"`
 	TakesPassErrors bool `json:"takesPassErrors,omitempty"`
-	// how a request to it goes out (provider.AsSent): "" magpie's own head,
-	// which is what magpie sent before this existed, "magpie" the same one
-	// pinned, "claude" Claude Code's Messages API, "codex" Codex's Responses
-	// API — the head, the TLS hello and the body's identity fields, whichever
-	// API the client spoke; AsSentModels: a model's own profile, over the
-	// provider's; AsSentProblem: why the profile it holds can't be carried,
-	// which the gateway refuses a request for rather than sending as magpie.
-	// The editor offers the picker to every provider, whatever its address
+	// how a request to it goes out (provider.AsSent): "" the client's own
+	// wire, each request sent as the client that sent it wrote it where the
+	// provider can carry it, magpie's build elsewhere; "magpie" magpie's own
+	// head pinned, "claude" Claude Code's Messages API, "codex" Codex's
+	// Responses API — the head, the TLS hello and the body's identity fields,
+	// whichever API the client spoke; AsSentModels: a model's own profile,
+	// over the provider's; AsSentProblem: why the profile it holds can't be
+	// carried, which the gateway refuses a request for rather than sending as
+	// magpie. The editor offers the picker to every provider, whatever its
+	// address
 	AsSent        string            `json:"asSent,omitempty"`
 	AsSentModels  map[string]string `json:"asSentModels,omitempty"`
 	AsSentProblem string            `json:"asSentProblem,omitempty"`
@@ -2903,17 +2905,13 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				}
 				// and the profile a request goes as, set with `magpie
 				// provider set <id> as-sent=…`: the editor posts "default"
-				// for the pick's own Default, and "" only from an older page
-				// that drew no picker, so a provider added now pins magpie's
-				// own head while an older row keeps "" (auto), which is that
-				// same head today and so changes nothing it was already
-				// sending
+				// for the pick's own Default, which is the default ("") on a
+				// provider being added and on one already saved alike — the
+				// client's own wire, not a profile pinned — and "" comes
+				// from an older page that drew no picker, whose row keeps
+				// what it held
 				if in.AsSent == "default" {
-					if old == nil {
-						in.AsSent = provider.AsSentMagpie
-					} else {
-						in.AsSent = ""
-					}
+					in.AsSent = ""
 				} else if in.AsSent == "" && old != nil {
 					in.AsSent = old.AsSent
 				}

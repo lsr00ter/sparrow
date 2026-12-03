@@ -67,6 +67,14 @@ func TestLiteSubagentLeavesLite(t *testing.T) {
 				`data: {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"m1","role":"assistant","content":[{"type":"output_text","text":"done"}]}}`,
 				`data: {"type":"response.completed","response":{"id":"r1","status":"completed","output":[],"usage":{"input_tokens":5,"output_tokens":2}}}`)))}, nil
 	})}
+	// A Codex request to one of these providers' https endpoints leaves on
+	// Codex's own head and hello (as_sent_wire.go), over a connection it
+	// dials itself: the fake above would be left unasked. This test watches
+	// what reaches a vendor's API when a Lite subagent's turn is rewritten,
+	// so the wire is off and every request takes the transport underneath.
+	wire := provider.WireTransport
+	provider.WireTransport = nil
+	t.Cleanup(func() { provider.WireTransport = wire })
 	for _, model := range []string{"opencode-go/deepseek-v4.1-flash", "deepseek/deepseek-flash", "relay/m1"} {
 		t.Run(model, func(t *testing.T) {
 			// the subagent's turn as Codex sends it under a Lite lead

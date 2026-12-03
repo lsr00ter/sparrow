@@ -32,7 +32,8 @@ func TestTakesAsSent(t *testing.T) {
 // for is a configuration problem the gateway refuses a request for, and
 // clearing it here would send as magpie's head behind a row saying "claude",
 // the one thing a profile exists to prevent (AsSentProblem). AsSentOff, the
-// value that meant "never as the client", is the one that reads as unset.
+// value that meant "never as the client", was the same head as magpie's own
+// then, and is kept as that pin now that the default is the client's wire.
 func TestNormalizeKeepsAsSentAsWritten(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -40,7 +41,7 @@ func TestNormalizeKeepsAsSentAsWritten(t *testing.T) {
 		want string
 	}{
 		{"on", Provider{ID: "claude", Anthropic: "https://api.anthropic.com", AsSent: AsSentOn}, AsSentOn},
-		{"off", Provider{ID: "claude", Anthropic: "https://api.anthropic.com", AsSent: AsSentOff}, ""},
+		{"off", Provider{ID: "claude", Anthropic: "https://api.anthropic.com", AsSent: AsSentOff}, AsSentMagpie},
 		{"default", Provider{ID: "claude", Anthropic: "https://api.anthropic.com"}, ""},
 		{"magpie", Provider{ID: "claude", Anthropic: "https://api.anthropic.com", AsSent: AsSentMagpie}, AsSentMagpie},
 		{"magpie on plain http", Provider{ID: "relay", Anthropic: "http://relay.example.com", AsSent: AsSentMagpie}, AsSentMagpie},
@@ -79,6 +80,7 @@ func TestNormalizeAsSentModels(t *testing.T) {
 		"claude-opus-5-5": AsSentClaude,
 		"gpt-6.2-sol":     AsSentCodex,
 		"gpt-5-mini":      AsSentMagpie,
+		"off":             AsSentMagpie,
 	}
 	if len(p.AsSentModels) != len(want) {
 		t.Fatalf("AsSentModels = %v, want %v", p.AsSentModels, want)
@@ -124,11 +126,11 @@ func TestAsSentForAndProtocol(t *testing.T) {
 		}
 	}
 
-	// the retired values read as magpie's own head, since a request's wire is
-	// its route's now, not its client's
+	// the retired values read as the default, the client's own wire: a
+	// request's wire is its client's now, decided when it arrives
 	for _, old := range []string{AsSentClient, AsSentOn} {
 		if got := (Provider{AsSent: old}).AsSentFor("m"); got != "" {
-			t.Errorf("AsSentFor(%q) = %q, want magpie's own", old, got)
+			t.Errorf("AsSentFor(%q) = %q, want the default", old, got)
 		}
 	}
 }
@@ -148,8 +150,8 @@ func TestAsSentProblem(t *testing.T) {
 		{"claude with no endpoint", Provider{ID: "relay", Responses: "https://relay.example.com", AsSent: AsSentClaude}, "Claude Code's profile needs an https Anthropic endpoint"},
 		{"codex with no endpoint", Provider{ID: "relay", Anthropic: "https://relay.example.com", AsSent: AsSentCodex}, "Codex's profile needs an https Responses endpoint"},
 		{"an account", Provider{ID: "claude", Anthropic: "https://api.anthropic.com", AsSent: AsSentClaude, Account: &Account{}}, "a signed-in account signs with its own login, which a profile's head would replace"},
-		{"retired client", Provider{ID: "relay", Anthropic: "https://relay.example.com", AsSent: AsSentClient}, "the client's own bytes are retired: a request goes as its route's wire"},
-		{"retired on", Provider{ID: "relay", Anthropic: "https://relay.example.com", AsSent: AsSentOn}, "the client's own bytes are retired: a request goes as its route's wire"},
+		{"retired client", Provider{ID: "relay", Anthropic: "https://relay.example.com", AsSent: AsSentClient}, ""},
+		{"retired on", Provider{ID: "relay", Anthropic: "https://relay.example.com", AsSent: AsSentOn}, ""},
 		{"a word of its own", Provider{ID: "relay", Anthropic: "https://relay.example.com", AsSent: "yes"}, "unknown wire profile yes"},
 	} {
 		if got := c.p.AsSentProblem(); got != c.want {

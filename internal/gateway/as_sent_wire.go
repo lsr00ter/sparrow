@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,14 +22,21 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// as-sent wire: the profile's head and hello, on every request a provider
-// sends.
+// as-sent wire: the head and hello a provider's requests wear.
 //
-// The head the client sent is discarded whole, not merged with the profile's:
-// a relay that serves one agent reads any second identity in the same request
-// as another client's, and the two sets of x-stainless-*, originator and
-// session-id lines cannot both be that agent's. What survives is the one
-// credential the provider's Sign wrote.
+// A default route wears the client's own head: the lines it sent, sorted as
+// Go's parser holds them, with the provider's credential where the client's
+// was and the target, host and length of the upstream request. Its body is
+// the one the relay carries (passthrough), the client's own JSON with only
+// the model swapped for the provider's, so the two halves of the wire come
+// from one request.
+//
+// A named profile is the other way: the client's head is discarded whole, not
+// merged with the profile's, because a relay that serves one agent reads any
+// second identity in the same request as another client's, and the two sets
+// of x-stainless-*, originator and session-id lines cannot both be that
+// agent's. Only the credential the provider's Sign wrote survives, and the
+// body is rebuilt in the profile's identity (asSentCanon).
 //
 // It is a RoundTripper rather than a step in forwardOnce because every request
 // a provider sends has to wear the profile, not only its turns: the model
@@ -124,17 +132,23 @@ func claudeClient() (version, entrypoint string) {
 //
 // The profile is read per request, from the route the gateway put on its
 // context (wire_route.go): one provider may send some models as Claude Code
-// and others as Codex (Provider.AsSentModels), and a request that names no
-// route — a model list, a balance — goes as the provider's own profile.
+// and others as Codex (Provider.AsSentModels); a route with no profile of its
+// own wears the wire of the client that sent the request, when that client's
+// wire is one magpie holds and the provider can carry it; and a request that
+// names no route — a model list, a balance — goes as the provider's own
+// profile.
 type asSentTransport struct {
 	p    provider.Provider
 	base http.RoundTripper
 }
 
-// newAsSentTransport is the transport a provider with a wire profile asks
-// for, or nil when every route it serves goes as magpie's own head.
+// newAsSentTransport is the transport a provider that can wear a wire asks
+// for, or nil when no route of its can: one with a named profile (its own or
+// a model's), or one whose default sends as the client that called
+// (SendsAsItsClient). A provider that can wear neither keeps its own
+// transport.
 func newAsSentTransport(p provider.Provider, base http.RoundTripper) http.RoundTripper {
-	if !p.HasAsSentProfile() {
+	if !p.HasAsSentProfile() && !p.SendsAsItsClient() {
 		return nil
 	}
 	return &asSentTransport{p: p, base: base}
@@ -148,14 +162,14 @@ func (t *asSentTransport) under() http.RoundTripper {
 	return http.DefaultTransport
 }
 
-// RoundTrip sends req as its route's profile wrote it, or as magpie would
-// when the route has no profile of its own.
+// RoundTrip sends req as its wire wrote it, or as magpie would when it wears
+// no wire of its own.
 func (t *asSentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.roundTrip(req, asSentDialTo)
 }
 
 func (t *asSentTransport) roundTrip(req *http.Request, dial func(context.Context, string, string, string) (net.Conn, error)) (res *http.Response, err error) {
-	profile := asSentRouteProfile(req.Context(), t.p)
+	profile := asSentWireOf(req.Context(), t.p)
 	if profile == "" {
 		return t.under().RoundTrip(req)
 	}
@@ -167,8 +181,22 @@ func (t *asSentTransport) roundTrip(req *http.Request, dial func(context.Context
 	if err != nil {
 		return nil, err
 	}
-	body = asSentCanon(profile, body, t.p)
-	head := t.headFor(profile, tpl, req, body)
+	// the wire dials its own connection, so it pays the provider's minute
+	// itself rather than through the transport it doesn't use (rpm.go), and
+	// before the call is recorded, as there: one the minute turns away never
+	// began upstream, and one that waits began after its wait
+	if err := chargeRPM(req); err != nil {
+		return nil, err
+	}
+	var head []byte
+	if sent := clientSentOf(req.Context()); sent != nil && asSentClientWireOf(req.Context(), t.p) == profile {
+		// the default route: the client's own head, and the body the relay
+		// carries, which is the client's own as magpie read it
+		head = clientHead(sent, req, body)
+	} else {
+		body = asSentCanon(profile, body, t.p)
+		head = t.headFor(profile, tpl, req, body)
+	}
 	done := profileUpstreamBegins(req, head, body)
 	defer func() { done(res, err) }()
 	conn, err := dial(req.Context(), profile, req.URL.Hostname(), req.URL.Port())
@@ -191,6 +219,124 @@ func (t *asSentTransport) roundTrip(req *http.Request, dial func(context.Context
 	}
 	res.Request = req
 	return res, nil
+}
+
+// clientSentKey is the request as it reached magpie, for a default route to
+// write its head from.
+type clientSentKey struct{}
+
+// clientSent is the client's head and target query, taken before any of
+// magpie's own headers went on. The body needs no copy: the relay sends the
+// client's own (passthrough), and asSentReadBody reads it off the request.
+type clientSent struct {
+	head  http.Header
+	query string
+}
+
+// withClientSent is ctx carrying the head the client sent, so a default route
+// can send it on as the client wrote it.
+func withClientSent(ctx context.Context, r *http.Request) context.Context {
+	return context.WithValue(ctx, clientSentKey{}, &clientSent{head: r.Header.Clone(), query: r.URL.RawQuery})
+}
+
+// clientSentOf is the client's head ctx carries, or nil.
+func clientSentOf(ctx context.Context) *clientSent {
+	sent, _ := ctx.Value(clientSentKey{}).(*clientSent)
+	return sent
+}
+
+// clientHead is the head the client sent, as this request goes out: its
+// lines (sorted as Go holds them, since the parser keeps no order), with the
+// upstream's host and length, the provider's credential where the client's
+// was, and the client's query when the upstream's target names none. The
+// lines a connection or a proxy owns are left out: what goes on the wire is
+// the one connection this transport wrote.
+//
+// The header names are Go's canonical case, not the case the client typed; a
+// server reads them without it, and the parser keeps no more than this.
+func clientHead(sent *clientSent, req *http.Request, body []byte) []byte {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "%s %s HTTP/1.1\r\n", req.Method, clientTarget(req, sent))
+	cred := asSentCredentials(req)
+	used := make([]bool, len(cred))
+	for _, name := range clientHeadNames(sent.head) {
+		switch strings.ToLower(name) {
+		case "host":
+			fmt.Fprintf(&b, "%s: %s\r\n", name, req.URL.Host)
+		case "content-length":
+			fmt.Fprintf(&b, "%s: %d\r\n", name, len(body))
+		case "authorization", "x-api-key", "api-key":
+			// the client's credential is never sent on: the provider's Sign
+			// wrote this request's own, under the name it uses
+			i := slices.IndexFunc(cred, func(c [2]string) bool { return strings.EqualFold(c[0], name) })
+			if i < 0 || used[i] {
+				continue
+			}
+			fmt.Fprintf(&b, "%s: %s\r\n", name, cred[i][1])
+			used[i] = true
+		default:
+			for _, v := range sent.head.Values(name) {
+				fmt.Fprintf(&b, "%s: %s\r\n", name, v)
+			}
+		}
+	}
+	for i, c := range cred {
+		if !used[i] {
+			fmt.Fprintf(&b, "%s: %s\r\n", http.CanonicalHeaderKey(c[0]), c[1])
+		}
+	}
+	b.WriteString("\r\n")
+	return b.Bytes()
+}
+
+// clientHeadNames is the client's header names to write, sorted, with the two
+// Go's server takes out of the map put back.
+func clientHeadNames(h http.Header) []string {
+	names := make([]string, 0, len(h)+2)
+	for name := range h {
+		if clientHeadSends(name) {
+			names = append(names, name)
+		}
+	}
+	for _, name := range []string{"Host", "Content-Length"} {
+		if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) }) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// clientHeadSends is whether a header the client sent goes on: never one the
+// connection, a proxy or the framing owns, never what a proxy or another
+// magpie said of the caller rather than the client (proxyIdentity, magpie's
+// own X-Magpie- lines), and never the body's encoding, which this transport
+// writes itself. A cookie is the browser's, not the agent's, and is never
+// handed to a vendor.
+func clientHeadSends(name string) bool {
+	if proxyIdentity(name) || strings.HasPrefix(http.CanonicalHeaderKey(name), "X-Magpie-") {
+		return false
+	}
+	switch strings.ToLower(name) {
+	case "host", "content-length", "content-encoding", "expect",
+		"connection", "keep-alive", "proxy-connection",
+		"transfer-encoding", "te", "trailer", "upgrade",
+		"proxy-authenticate", "proxy-authorization",
+		"cookie":
+		return false
+	}
+	return true
+}
+
+// clientTarget is the request line's target: the upstream's path and query,
+// or the client's own query when the upstream names none (Claude Code asks
+// Messages with ?beta=true, and a relay that serves it alone reads that).
+func clientTarget(req *http.Request, sent *clientSent) string {
+	target := req.URL.RequestURI()
+	if sent != nil && sent.query != "" && req.URL.RawQuery == "" {
+		target += "?" + sent.query
+	}
+	return target
 }
 
 // templateFor is the head this request wears, and whether the profile applies

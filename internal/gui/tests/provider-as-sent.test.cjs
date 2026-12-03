@@ -6,8 +6,10 @@
 // it is spoken on and the same form is where that API's endpoint is typed, so
 // a plain-http provider, or a new one with nothing typed yet, still has the
 // row. Picked and saved it posts asSent: "claude"; Default posts "default",
-// which the server reads as the head it means, and an older value reads as
-// magpie's head and is saved as it stands. A profile the provider can't carry
+// which the server reads as the default — each request as the client that
+// sent it wrote it — and the retired client-bytes values read as the default
+// too; `rewrite`, which meant magpie's own head, reads as that head pinned
+// and is saved as it stands. A profile the provider can't carry
 // is kept, with the server's reason under the picker (asSentProblem). Every
 // language, wide and narrow; the API is faked.
 const assert = require("node:assert/strict");

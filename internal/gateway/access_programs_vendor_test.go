@@ -107,6 +107,15 @@ func TestAccessProgramsGoToOpenAIAlone(t *testing.T) {
 	up := &programsUpstream{}
 	s := New()
 	s.client = &http.Client{Transport: up}
+	// A Codex request to OpenAI's API leaves on Codex's own head and hello
+	// now (as_sent_wire.go), over a connection it dials itself: the fake
+	// above would be left unasked, and the real api.openai.com asked
+	// instead. What this test watches is which upstream gets Codex's
+	// access_programs, so the wire is off and every request takes the
+	// transport underneath.
+	wire := provider.WireTransport
+	provider.WireTransport = nil
+	t.Cleanup(func() { provider.WireTransport = wire })
 	codex := http.Header{"User-Agent": {"codex_cli_rs/0.150.0 (Mac OS 26.2.0; arm64)"}, "Originator": {"codex_cli_rs"}}
 
 	resp := func(model, ap string) string {

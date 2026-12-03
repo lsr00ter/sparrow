@@ -14,23 +14,26 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// as-sent: a request leaves as its route's wire wrote it, whatever sent it.
+// as-sent: a request leaves as a wire wrote it, whatever sent it.
 //
 // A relay that serves one agent alone knows its clients by their headers and
 // their TLS hello, and turns away everything else before the body is read
-// (#3449, #1758). A route's AsSent picks the one wire every request on it
-// wears: magpie's own (the default), Claude Code's, or Codex's, and that wire
-// names its API (provider's AsSentProtocol). A request in another API is read
-// into the IR and built again in the route's.
+// (#3449, #1758). The default profile sends each request out as the client
+// that sent it wrote it, on the API that client spoke: Claude Code's wire for
+// Claude Code, Codex's for Codex, and magpie's own build for a client whose
+// wire magpie doesn't hold or a provider that can't carry it. A route's
+// AsSent pins one wire instead — magpie's, Claude Code's or Codex's, named
+// with its API (provider's AsSentProtocol) — and a request in another API is
+// read into the IR and built again in the route's.
 //
-// The named profiles run inside net/http, in a RoundTripper that throws the
-// head away and writes the profile's (as_sent_wire.go). The client's own bytes
-// are not among the profiles: a request's body is magpie's build of the
-// route's wire, so there is no client head to replay. What is left here is
-// what the transport needs of it: the hello, and the reply read back off the
-// connection it was written to.
+// The profiles run inside net/http, in a RoundTripper that throws the head
+// away and writes the profile's (as_sent_wire.go). The client's own bytes are
+// not among the profiles: a request's body is magpie's build of the wire, the
+// client's own relayed where it can be, so there is no client head to replay.
+// What is left here is what the transport needs of it: the hello, and the
+// reply read back off the connection it was written to.
 
-// asSentHello is the hello the named profile opens with.
+// asSentHello is the hello the profile opens with.
 func asSentHello(profile string) (*utls.ClientHelloSpec, error) {
 	switch profile {
 	case provider.AsSentCodex:

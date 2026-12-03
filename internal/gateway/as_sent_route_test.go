@@ -170,6 +170,127 @@ func TestAsSentRouteProfile(t *testing.T) {
 	}
 }
 
+// TestAsSentClientOf: whose wire a request asks for by being itself, and no
+// client's for anything magpie doesn't hold a wire for.
+func TestAsSentClientOf(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		r    *http.Request
+		want string
+	}{
+		{"Claude Code's User-Agent", asSentAsk("claude-cli/2.1.332 (external, cli)", "", "/v1/messages"), provider.AsSentClaude},
+		{"Codex's User-Agent", asSentAsk("codex_cli_rs/0.159.2 (Mac OS 26.6.0; arm64) kitty", "", "/v1/responses"), provider.AsSentCodex},
+		{"Codex's originator", asSentAsk("", "codex_exec", "/v1/responses"), provider.AsSentCodex},
+		{"Codex's IDE extension", asSentAsk("", "acp-extension-codex", "/v1/responses"), provider.AsSentCodex},
+		{"another client", asSentAsk("pi/1.2", "pi", "/v1/messages"), ""},
+	} {
+		if got := asSentClientOf(c.r); got != c.want {
+			t.Errorf("%s: client = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// asSentAsk is a request as a client sends it: its User-Agent, its originator,
+// and the path it speaks.
+func asSentAsk(ua, originator, path string, tweak ...func(*http.Request)) *http.Request {
+	r := httptest.NewRequest("POST", "https://magpie.example"+path, strings.NewReader(`{"model":"m1"}`))
+	r.Header.Del("User-Agent")
+	r.Header.Del("Originator")
+	if ua != "" {
+		r.Header.Set("User-Agent", ua)
+	}
+	if originator != "" {
+		r.Header.Set("Originator", originator)
+	}
+	for _, f := range tweak {
+		f(r)
+	}
+	return r
+}
+
+// TestAsSentClientWire: the default route wears the client's own wire where
+// the client spoke the API that wire names and the provider can carry it, and
+// magpie's build everywhere else: a client that speaks another API, a route
+// that names a wire, an account, and a provider without TLS.
+func TestAsSentClientWire(t *testing.T) {
+	relay := asSentRelay("")
+	plain := asSentRelay("")
+	plain.Anthropic, plain.Responses, plain.Chat = "http://relay.example", "http://relay.example/v1", "http://relay.example/v1"
+	named := asSentRelay(provider.AsSentMagpie)
+	account := asSentRelay("")
+	account.Account = &provider.Account{}
+	for _, c := range []struct {
+		name  string
+		p     provider.Provider
+		model string
+		from  provider.Protocol
+		r     *http.Request
+		want  string
+	}{
+		{"Claude Code on Messages", relay, "m1", provider.Anthropic, asSentAsk("claude-cli/2.1.332 (external, cli)", "", "/v1/messages"), provider.AsSentClaude},
+		{"Codex on Responses", relay, "m1", provider.Responses, asSentAsk("codex_cli_rs/0.159.2", "", "/v1/responses"), provider.AsSentCodex},
+		{"another client", relay, "m1", provider.Anthropic, asSentAsk("pi/1.2", "pi", "/v1/messages"), ""},
+		{"Claude Code on Chat", relay, "m1", provider.Chat, asSentAsk("claude-cli/2.1.332 (external, cli)", "", "/v1/chat/completions"), ""},
+		{"Codex on Messages", relay, "m1", provider.Anthropic, asSentAsk("codex_cli_rs/0.159.2", "", "/v1/messages"), ""},
+		{"a route that names magpie's own", named, "m1", provider.Anthropic, asSentAsk("claude-cli/2.1.332 (external, cli)", "", "/v1/messages"), ""},
+		{"a model that names magpie's own", func() provider.Provider {
+			p := relay
+			p.AsSentModels = map[string]string{"m1": provider.AsSentMagpie}
+			return p
+		}(), "m1", provider.Anthropic, asSentAsk("claude-cli/2.1.332 (external, cli)", "", "/v1/messages"), ""},
+		{"an account", account, "m1", provider.Anthropic, asSentAsk("claude-cli/2.1.332 (external, cli)", "", "/v1/messages"), ""},
+		{"a provider without TLS", plain, "m1", provider.Anthropic, asSentAsk("claude-cli/2.1.332 (external, cli)", "", "/v1/messages"), ""},
+		{"a provider with no endpoint for it", func() provider.Provider {
+			p := asSentRelay("")
+			p.Anthropic = ""
+			return p
+		}(), "m1", provider.Anthropic, asSentAsk("claude-cli/2.1.332 (external, cli)", "", "/v1/messages"), ""},
+		{"a request another magpie passed on", relay, "m1", provider.Anthropic, asSentAsk("magpie/1.7.0", "", "/v1/messages", func(r *http.Request) {
+			// its head is that magpie's; the agent's User-Agent is only a name
+			// in a header withCaller took off (remote_magpie.go)
+			c := caller{ua: "claude-cli/2.1.332 (external, cli)", relayed: true}
+			*r = *r.WithContext(context.WithValue(r.Context(), callerCtx{}, c))
+		}), ""},
+	} {
+		if got := asSentClientWire(c.p, c.model, c.from, c.r); got != c.want {
+			t.Errorf("%s: wire = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestAsSentWireOf: the client's wire is read where the route names none, the
+// route's own stands over it, and a request that names no route at all — a
+// model list, a balance — goes as the provider's own profile.
+func TestAsSentWireOf(t *testing.T) {
+	claude := asSentRelay(provider.AsSentClaude)
+	if got := asSentWireOf(withAsSentWire(context.Background(), claude, provider.AsSentCodex), claude); got != provider.AsSentCodex {
+		t.Errorf("the client's wire on a claude route: profile = %q, want codex", got)
+	}
+	ctx := withAsSentRoute(context.Background(), provider.AsSentClaude)
+	ctx = withAsSentWire(ctx, asSentRelay(""), provider.AsSentCodex)
+	if got := asSentWireOf(ctx, asSentRelay("")); got != provider.AsSentClaude {
+		t.Errorf("the route's wire over the client's: profile = %q, want claude", got)
+	}
+	if got := asSentWireOf(withAsSentWire(context.Background(), claude, "not a wire"), claude); got != provider.AsSentClaude {
+		t.Errorf("a word that is no wire: profile = %q, want the provider's", got)
+	}
+	if got := asSentWireOf(context.Background(), asSentRelay("")); got != "" {
+		t.Errorf("a default route with no client's wire: profile = %q, want magpie's build", got)
+	}
+	// an ask magpie makes while serving a request carries its context, and
+	// the wire chosen for that route is not another provider's
+	other := asSentRelay("")
+	other.ID = "p2"
+	if got := asSentWireOf(withAsSentWire(context.Background(), claude, provider.AsSentClaude), other); got != "" {
+		t.Errorf("another provider's wire: profile = %q, want none", got)
+	}
+	account := asSentRelay("")
+	account.Account = &provider.Account{}
+	if got := asSentWireOf(withAsSentWire(context.Background(), account, provider.AsSentClaude), account); got != "" {
+		t.Errorf("an account: profile = %q, want none", got)
+	}
+}
+
 // TestAsSentRouteNames: an error names the agent whose wire the route speaks,
 // not the profile's id.
 func TestAsSentRouteNames(t *testing.T) {

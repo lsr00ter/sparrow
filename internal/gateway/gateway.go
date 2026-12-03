@@ -2874,6 +2874,11 @@ func estimate(req *Request) int {
 
 // serve routes one parsed-enough request to its provider.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Protocol, body []byte) {
+	// a default route sends as the client that called: keep its head before
+	// any of magpie's own headers go on (as_sent_wire.go)
+	if asSentClientOf(r) != "" {
+		r = r.WithContext(withClientSent(r.Context(), r))
+	}
 	start := time.Now()
 	// magpie's own ask made while serving an agent's request — a search,
 	// an image description, a classifier asked through chat — is held to
@@ -6614,15 +6619,21 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		r, model = r.WithContext(ctx), m
 		noteMember(w, r, p, model)
 	}
-	// the wire the model goes out on is its route's, decided here and not by
-	// the client: a profiled route speaks one API, whoever sent the request,
-	// and a request in another API is translated into it (wire_route.go)
+	// a route's wire profile is decided here and not by the client: a
+	// profiled route speaks one API, whoever sent the request, and a request
+	// in another API is translated into it (wire_route.go)
 	routeTo, routeProfile := asSentRouteOf(p, model)
+	// the default profile is the client's own wire, worn where the request
+	// goes out on the API that client spoke and nowhere else: its head,
+	// identity and hello are that API's, and a provider serving the model on
+	// another API alone sends magpie's build (as_sent_wire.go)
 	if routeProfile != "" {
 		if problem := asSentRouteProblem(p, model, routeTo, routeProfile); problem != "" {
 			return writeError(w, from, http.StatusBadGateway, problem), problem
 		}
 		r = r.WithContext(withAsSentRoute(r.Context(), routeProfile))
+	} else if wire := asSentClientWire(p, model, from, r); wire != "" {
+		r = r.WithContext(withAsSentWire(r.Context(), p, wire))
 	}
 	// a backend that only streams gets a non-streaming request translated
 	// (the provider is always streamed on that path) rather than relayed,

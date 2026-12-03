@@ -379,14 +379,15 @@ type Provider struct {
 	// fitting, which a backend that isn't OpenAI's needs (#350).
 	CodexAsSent bool `json:"codexAsSent,omitempty"`
 
-	// AsSent has a request go to the vendor as the route's wire: the
-	// profile names the API the model goes out on (Claude Code's Messages,
-	// Codex's Responses) and the head, body identity and TLS hello every
-	// request there carries, whichever API the client sent (#1758 is the
-	// check on Codex). A request in another API is translated into it.
-	// Empty, the default, leaves the wire to the model's own APIs and
-	// magpie's head. AsSentOn and AsSentOff are older values, readable and
-	// no longer offered; AsSentClient is retired and goes as magpie.
+	// AsSent has a request go to the vendor as a wire: a named profile is
+	// the API the model goes out on (Claude Code's Messages, Codex's
+	// Responses) and the head, body identity and TLS hello every request
+	// there carries, whichever API the client sent (#1758 is the check on
+	// Codex), and a request in another API is translated into it. Empty,
+	// the default, sends each request as the client that sent it wrote it,
+	// on the API that client spoke (as_sent.go). AsSentOn and AsSentOff are
+	// older values, readable and no longer offered; AsSentClient is retired
+	// and reads as the default.
 	AsSent string `json:"asSent,omitempty"`
 
 	// AsSentModels is a model's own wire profile, over AsSent's: one
@@ -2174,14 +2175,20 @@ func normalize(p Provider) Provider {
 	// endpoint, so one this provider has no endpoint for is kept, not
 	// cleared: the gateway refuses a request on it with AsSentProblem's
 	// reason, and the editor shows it, rather than the provider quietly
-	// going as magpie's head when its row says otherwise. The retired
-	// client's-bytes values go as magpie, and are kept readable.
+	// going as magpie's head when its row says otherwise. AsSentOff, the old
+	// rewrite, pinned magpie's own build and is kept as that pin; the
+	// client's-bytes values are kept readable and read as the default
+	// (AsSentFor).
 	if p.AsSent == AsSentOff {
-		p.AsSent = ""
+		p.AsSent = AsSentMagpie
 	}
 	if len(p.AsSentModels) > 0 {
 		for model, profile := range p.AsSentModels {
-			if profile == "" || profile == AsSentOff || !p.TakesAsSentProfile(profile) {
+			if profile == AsSentOff {
+				p.AsSentModels[model] = AsSentMagpie
+				continue
+			}
+			if profile == "" || !p.TakesAsSentProfile(profile) {
 				delete(p.AsSentModels, model)
 				continue
 			}

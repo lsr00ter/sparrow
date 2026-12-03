@@ -10296,10 +10296,11 @@ function drawEditor(p, presetID) {
   // TakesAsSentProfile). Every provider is offered it, whatever its address:
   // the profile names the API it is spoken on, the same form is where that
   // API's endpoint is typed, and one saved before its endpoint is there is
-  // kept and says what it still needs (AsSentProblem)
+  // kept and says what it still needs (AsSentProblem). Default is no profile
+  // at all: each request goes as the client that sent it wrote it
   const asSentBtn = el("button", "sess-pick as-sent");
   import("./assent.js").then(() => asSentFill(asSentBtn, draft), statusErr);
-  advIn.append(...field(t("As sent"), asSentBtn, t("Sends every request to this provider on one wire: the API a profile names, and the header lines in their order and case, the body's identity fields and the TLS hello. Claude Code is Messages, Codex is Responses; a request from any other client is translated into it. Default sends as magpie builds it, on the API the client spoke.")));
+  advIn.append(...field(t("As sent"), asSentBtn, t("Decides the wire a request to this provider goes out on: the header lines in their order and case, the body's identity fields and the TLS hello. Default sends each request as the client that sent it wrote it — Claude Code's wire for Claude Code, Codex's for Codex — and as magpie builds it for any other client. A profile pins one wire for every client: Claude Code is Messages, Codex is Responses, and another API's request is translated into it.")));
 
   // image-files, on DeepSeek's own API (#5407)
   if (p?.takesImageFiles) {
@@ -10700,9 +10701,9 @@ function drawEditor(p, presetID) {
     if ((p?.preset || pr?.id) === "remote-magpie") body.upstreamProviders = !!draft.upstreamProviders;
     if (p?.takesImageFiles) body.imageFilesOff = !!draft.imageFilesOff;
     if (p ? p.takesPassErrors : custom) body.passErrors = !!draft.passErrors;
-    // "default" is the form's word for what it drew: the server reads it
-    // as magpie's own head pinned on a provider being added, and as ""
-    // (auto) on one already saved, which is the same head today
+    // "default" is the form's word for what it drew: the server reads it as
+    // the default (""), the client's own wire, on a provider being added and
+    // on one already saved alike
     body.asSent = draft.asSent || "default";
     if (!decideOnly(p || pr)) body.nativeCompaction = !!draft.nativeCompaction && carriesCompaction();
     if (uaPassable()) body.passUserAgent = draft.passUserAgent !== false;

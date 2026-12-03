@@ -2,17 +2,23 @@ package provider
 
 import "net/url"
 
-// The wire profiles Provider.AsSent chooses between, besides the empty one.
+// The wire profiles Provider.AsSent chooses between.
 //
-// A profile is a route's wire, not a client's: it decides the API a model's
-// requests go out on, and the head, the body's identity fields and the TLS
-// hello every one of them carries, whoever sent it. A request in another API
-// is translated into it. It is not a merge with the client's own — a relay
-// that serves one agent reads any second identity in the same request as
-// another client's and refuses it.
+// A named profile is a route's wire: it decides the API a model's requests go
+// out on, and the head, the body's identity fields and the TLS hello every one
+// of them carries, whoever sent it. A request in another API is translated
+// into it. It is not a merge with the client's own — a relay that serves one
+// agent reads any second identity in the same request as another client's and
+// refuses it.
+//
+// The empty value is the client's own wire: every request goes out as the
+// client that sent it wrote it — the head's lines in their order and case, the
+// body's identity fields and the TLS hello — on the API that client spoke,
+// where the provider can carry it (TakesAsSent). A client whose wire magpie
+// doesn't hold, and a provider that can't speak it, go as magpie's build.
 const (
-	// AsSentMagpie is magpie's own head, today's behaviour, and the default
-	// for a provider added now.
+	// AsSentMagpie is magpie's own head, built by magpie in the API the
+	// client spoke, whatever that client sent.
 	AsSentMagpie = "magpie"
 	// AsSentClaude is Claude Code's head and hello, on Anthropic's
 	// Messages API, whoever sent the request.
@@ -21,16 +27,16 @@ const (
 	// whoever sent the request.
 	AsSentCodex = "codex"
 	// AsSentClient was the client's own bytes, exactly as it wrote them.
-	// It is retired: a request's bytes are magpie's now, in the route's
-	// wire, so there is nothing of the client's to pass through. The value
-	// stays readable, and a provider that holds it goes as magpie.
+	// It is retired and reads as the default: the client's own wire, which
+	// the gateway rebuilds line for line and speaks with the client's own
+	// hello, rather than its bytes, which a handler never holds.
 	AsSentClient = "client"
 )
 
 // AsSentProfiles are the values a picker offers, in its order. The empty
-// value (auto) is offered ahead of them; the two older values (AsSentOn and
-// AsSentOff) are not offered at all, and stay readable for a row that already
-// holds one.
+// value (the client's own wire) is offered ahead of them; the two older values
+// (AsSentOn and AsSentOff) are not offered at all, and stay readable for a row
+// that already holds one.
 var AsSentProfiles = []string{AsSentMagpie, AsSentClaude, AsSentCodex}
 
 // AsSentFor is the wire profile a model goes out as: its own, when
@@ -38,8 +44,8 @@ var AsSentProfiles = []string{AsSentMagpie, AsSentClaude, AsSentCodex}
 // models live on different APIs (Claude on its Messages endpoint, GPT on a
 // Responses one) sets each model's profile; the rest follow the provider's.
 //
-// The retired values read as magpie's own: a route's wire is decided before
-// the request arrives, so there is no client's wire left to reproduce.
+// The retired values read as the default: the wire of the client that sends
+// the request, whichever one that is.
 func (p Provider) AsSentFor(model string) string {
 	profile := p.AsSent
 	if own, ok := p.AsSentModels[model]; ok && own != "" {
@@ -87,12 +93,20 @@ func (p Provider) HasAsSentProfile() bool {
 // provider on another API, a Vertex AI provider (Claude models on Google's
 // API, which signs with an account of its own) and another magpie (a
 // listener, not a vendor) never do, and a plain-http endpoint has no hello to
-// speak.
+// speak. The default route wears its client's wire only here.
 func (p Provider) TakesAsSent() bool {
 	if p.IsVertex() || p.IsRemoteMagpie() {
 		return false
 	}
 	return asSentReach(p.Base(Anthropic)) || asSentReach(p.Base(Responses))
+}
+
+// SendsAsItsClient is whether a request to the provider may go as the client
+// that sent it wrote it: the default profile, on a provider that can carry a
+// client's wire. A provider whose own profile is named sends every request as
+// that one instead, a model's own profile over it.
+func (p Provider) SendsAsItsClient() bool {
+	return p.AsSentFor("") == "" && p.TakesAsSent()
 }
 
 // TakesAsSentProfile is whether this provider can carry the named profile.
@@ -124,10 +138,12 @@ func (p Provider) TakesAsSentProfile(profile string) bool {
 // AsSentProblem is why the provider's profile can't be carried, or "".
 func (p Provider) AsSentProblem() string {
 	switch {
-	case p.AsSent == "" || p.TakesAsSentProfile(p.AsSent):
+	case p.AsSent == "" || p.AsSent == AsSentClient || p.AsSent == AsSentOn:
+		// the default, and the values that read as it: the client's own
+		// wire, where this provider can carry it, magpie's build elsewhere
 		return ""
-	case p.AsSent == AsSentClient || p.AsSent == AsSentOn:
-		return "the client's own bytes are retired: a request goes as its route's wire"
+	case p.TakesAsSentProfile(p.AsSent):
+		return ""
 	case p.Account != nil:
 		return "a signed-in account signs with its own login, which a profile's head would replace"
 	case p.AsSent == AsSentClaude:

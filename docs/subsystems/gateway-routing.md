@@ -112,13 +112,18 @@ It sends repeat health pings every 25 seconds while the connection is silent.
 This keeps idle-sensitive proxy routes open as OpenAI renders the image.
 Other vendors and non-image OpenAI requests retain the standard ping interval.
 
-A wire profile is the route's, not the request's. `Provider.AsSent` (or one
-model's own in `Provider.AsSentModels`, which stands over it) names the API a
-model's requests go out on (`provider.AsSentProtocol`, `Provider.AsSentFor` in
-[`as_sent.go`](../../internal/provider/as_sent.go)): `claude` is Anthropic's
-Messages API, `codex` is OpenAI's Responses API. It also fixes what every one of
-them carries: the head's lines in their order and case, the body's identity
-fields and the TLS hello. `asSentRouteOf` in
+A request goes out on a wire: its head's lines, its body's identity and its
+TLS hello. The default is the client's own —
+each request sent as the client that sent it wrote it, Claude Code's Messages
+wire for Claude Code and Codex's Responses wire for Codex, on the API that
+client spoke — and magpie's own build for a client whose wire magpie doesn't
+hold or a provider that can't carry it. `Provider.AsSent` (or one model's own
+in `Provider.AsSentModels`, which stands over it) pins one wire for every
+request instead: `claude` is Anthropic's Messages API, `codex` is OpenAI's
+Responses API, `magpie` magpie's own build (`provider.AsSentProtocol`,
+`Provider.AsSentFor` in [`as_sent.go`](../../internal/provider/as_sent.go)).
+
+A pinned route's wire is the route's, not the request's. `asSentRouteOf` in
 [`wire_route.go`](../../internal/gateway/wire_route.go) resolves the profile for
 a candidate before its request is read, and `attempt` pins `to` to it for every
 try, so the client's own API — `from` — decides only how the request is read
@@ -129,12 +134,67 @@ the one body the three clients build, and `TestAsSentRouteOf` in
 [`as_sent_route_test.go`](../../internal/gateway/as_sent_route_test.go) the
 profile a route resolves to.
 
-Nothing of the client's bytes leaves. `newAsSentTransport` (with `templateFor`,
-`headFor` and `targetFor` in [`as_sent_wire.go`](../../internal/gateway/as_sent_wire.go))
-builds the head and hello from the profile's template — only the target, the
-length and the credential the provider signed are filled in — and the body is magpie's
-build in the profile's API, including identity fields such as Codex's session
-ids, which are stable per provider. Claude Code's body opens its `system` with
+The default route's wire is the request's, decided as it arrives.
+`asSentClientWire` names the client that sent it (`asSentClientOf`: a
+`claude-cli/…` User-Agent, or Codex's `codex_cli_rs/…` one or its
+`originator`), and takes that client's wire only where the client spoke the
+API the wire names and the provider can carry it
+(`Provider.TakesAsSent`: TLS, and an endpoint on
+that API — never an account, a Vertex provider or another magpie). The
+request still goes out on an API `usable` offers: the client's own is taken
+where the provider serves the model there, since its head and hello fit that
+API alone, and a provider that serves the model on another API alone sends
+magpie's build, because a client's head is never translated onto an API it
+doesn't name. A request
+another magpie passed on has no client's head to send on — the one that arrived
+is that magpie's, and the agent's is only a name in a header `withCaller` took
+off (`caller.relayed`) — so it goes as magpie's build, as it did before. `attempt`
+puts it on the context under a key of its own (`withAsSentWire`), which the
+transport reads (`asSentWireOf`) while every other decision — the relay,
+passthrough, compaction, the search hop in `translate` — still sees no route;
+a route's profile stands over it. The wire is the provider's it was chosen
+for: an ask magpie makes while serving the request carries its context, and
+wears no other provider's head. `TestAsSentClientOf`, `TestAsSentClientWire`
+and `TestAsSentWireOf` in `as_sent_route_test.go`, and
+`TestDefaultWearsItsClientsWire` in
+[`as_sent_wire_test.go`](../../internal/gateway/as_sent_wire_test.go), hold it,
+and `TestNewAsSentTransportOnlyWhereAWireCanBeWorn` the transport a provider
+with neither a profile nor a carryable client's wire doesn't install.
+
+A default route sends the client's own head and body. `serve` keeps the head
+the client sent before any of magpie's joins it (`withClientSent`), and the
+transport writes it (`clientHead` in
+[`as_sent_wire.go`](../../internal/gateway/as_sent_wire.go)): the client's
+lines, with the provider's credential where the client's was, the upstream's
+`Host`, a fresh `Content-Length`, and the client's query where the upstream's
+target names none (Claude Code's `?beta=true`). The client's own credential
+never goes on. The lines a connection or a proxy owns are dropped (`Connection`,
+`Keep-Alive`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Expect`, the
+proxy lines, a cookie, and `Content-Encoding`, which the transport writes
+itself), and so is what a proxy or another magpie says of the caller rather
+than the client (`proxyIdentity` — `X-Forwarded-For`, `Tailscale-User-Login`,
+`X-HC-*` — and magpie's own `X-Magpie-` lines). The names are Go's canonical
+case in sorted order, which is all the parser keeps. The body is the one the relay carries (`passthrough`): the
+client's own JSON with only the model swapped for the provider's name, so its
+fields keep their order and its text its bytes; masking, where the route is
+masked, still applies. A path that had to build a body of its own — a
+compaction, a title — sends that body instead, still under the client's head.
+The TLS hello is the client's own either way
+(`as_sent_tls.go`). A default request is held to the same base and paths as a
+pinned one (`templateFor`); one that is not the client's call goes as
+magpie's own. `TestDefaultWearsItsClientsWire` in
+[`as_sent_wire_test.go`](../../internal/gateway/as_sent_wire_test.go) holds
+the head and the body.
+
+A pinned route is the other way: nothing of the client's bytes leaves.
+`newAsSentTransport` (with `templateFor`, `headFor` and `targetFor` in
+[`as_sent_wire.go`](../../internal/gateway/as_sent_wire.go)) builds the head
+and hello from the wire's template — only the target, the length and the
+credential the provider signed are filled in — and the body is rebuilt in that
+wire's API, identity fields included, such as Codex's session ids, which are
+stable per provider (`asSentCanon` in
+[`as_sent_body.go`](../../internal/gateway/as_sent_body.go) takes off the
+fields the wire's client never sends). Claude Code's body opens its `system` with
 the two blocks Claude Code writes there (`claudeSystem`): its billing line, the
 build and entrypoint read off the captured head's own User-Agent
 (`claudeClient`) and the fingerprint taken over the turn's first words, and
@@ -145,10 +205,11 @@ magpie, is sent byte for byte; one magpie built from the IR, whose `system` is
 a single folded block of line, sentence and prompt, is split back into the
 three, the block's `cache_control` going to the prompt
 (`TestClaudeSystemAddsTheClientsBlocks`,
-`TestClaudeSystemLeavesClaudeCodesOwnBody`). The profile also names the paths its client
-calls (`asSentPaths`), so the request line is built whole rather than joined to
-a client's: a base `https://relay/v1` and Claude Code's `/v1/messages` reach
-`/v1/messages`, never `/v1/v1/messages`.
+`TestClaudeSystemLeavesClaudeCodesOwnBody`). The wire also names the paths its client
+calls (`asSentPaths`), so a pinned request line is built whole rather than
+joined to a client's: a base `https://relay/v1` and Claude Code's `/v1/messages`
+reach `/v1/messages`, never `/v1/v1/messages`; a default route takes the
+upstream's path and the client's query.
 `TestClaudeHeadIsOnlyClaudes`, `TestCodexHeadIsOnlyCodexs`,
 `TestHeadKeepsTheTemplatesOrder` and `TestTemplateForOnlyTheProfilesBase` in
 [`as_sent_wire_test.go`](../../internal/gateway/as_sent_wire_test.go).
@@ -161,14 +222,21 @@ account, a sealed subagent task, and `/responses/compact` (whose only route is
 the relay's) each answer an error (`asSentRouteProblem` in `wire_route.go`; the
 sealed and compact refusals in `attempt`). A search asked on a profiled route
 never hops API either (`translate` in [`gateway.go`](../../internal/gateway/gateway.go)).
+A route on the default keeps all of them, its wire being the client's own: it
+wears the client's head and hello on the API the client already spoke, so a
+passthrough body and a `codexAsSent` relay are that same wire by another road.
 The top-level members a reader does not model are carried into a build for the
 same API, so re-encoding into the client's own API loses nothing
 ([`raw_fields.go`](../../internal/gateway/raw_fields.go)).
 
-`AsSentClient` is retired, and so are the `as-sent` and `rewrite` values that
-preceded the profiles: all are still readable, and a provider that holds one
-goes as magpie builds it. There is no byte pipe left to replay a client's own
-request through: `AsSentOn` and `AsSentOff` in
+`AsSentClient` is retired, and so is `AsSentOn` (the `as-sent` value): both
+read as the default, the wire of the client that sends the request. `AsSentOff`
+(the `rewrite` value) meant never as the client, and now pins magpie's own
+build, which is what the default sent when it was written. All are still
+readable, and a provider saved with `rewrite` is kept as the `magpie` pin it
+meant (`Provider.Save`). The default needs no saved wire to replay: it sends
+the request that arrives, head and body, so the client's own request needs
+nothing stored. `AsSentOn` and `AsSentOff` in
 [`provider.go`](../../internal/provider/provider.go), `AsSentClient` in
 [`as_sent.go`](../../internal/provider/as_sent.go).
 

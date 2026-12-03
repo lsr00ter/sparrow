@@ -45,13 +45,17 @@ const providerUsage = `usage:
   magpie provider set <id> k=v…           change a provider's settings, with the same k=v pairs as add;
                                           codex=as-sent sends Codex's Responses requests as Codex sent them
                                           (a relay that checks they are Codex's own), codex=default fits them;
-                                          as-sent=claude sends every request to it on Claude Code's Messages wire,
-                                          as-sent=codex on Codex's Responses wire (the TLS hello, the headers in
-                                          their order and case, the body's identity fields), whichever API the
-                                          client spoke; as-sent=magpie, the default, sends as magpie builds it,
-                                          on the API the client spoke. as-sent.<model>=claude|codex|magpie sets
-                                          one model's wire, over the provider's; the client's own bytes are
-                                          retired, and every request goes as its route's wire;
+                                          as-sent=default sends each request as the client that sent it
+                                          wrote it — Claude Code's Messages wire for Claude Code, Codex's
+                                          Responses wire for Codex — and as magpie builds it for any
+                                          other client; as-sent=claude pins every request to Claude Code's
+                                          Messages wire, as-sent=codex to Codex's Responses wire (the TLS
+                                          hello, the headers in their order and case, the body's identity
+                                          fields), whichever API the client spoke; as-sent=magpie pins
+                                          magpie's own build on the API the client spoke.
+                                          as-sent.<model>=claude|codex|magpie|default sets one model's
+                                          wire, over the provider's; a pinned wire is magpie's
+                                          build of one;
                                           user-agent=agent, the default, sends the User-Agent the agent gave
                                           (pi, opencode…); user-agent=magpie sends magpie's in its place;
                                           compaction=native asks the provider Codex's own compaction and hands
@@ -1736,10 +1740,13 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 }
 
 // asSentValue is the profile name a k=v pair writes, or "" for the
-// provider's own default, and the reason a named one can't be carried.
+// provider's own default (the client's own wire), and the reason a named one
+// can't be carried.
 func asSentValue(p *provider.Provider, v string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "", "default", "auto":
+	case "", "default", "auto", "client", "on", "yes", "as-sent":
+		// the default, and the retired values that meant a client's own
+		// bytes: each request goes as the client that sent it
 		return "", nil
 	case "magpie", "off", "no", "rewrite":
 		return provider.AsSentMagpie, nil
@@ -1759,14 +1766,12 @@ func asSentValue(p *provider.Provider, v string) (string, error) {
 			return "", fmt.Errorf("%s isn't on the Responses API over TLS, where Codex's wire goes", p.Name)
 		}
 		return provider.AsSentCodex, nil
-	case "client", "on", "yes", "as-sent":
-		return "", fmt.Errorf("the client's own bytes are retired: a request goes as its route's wire, so as-sent=magpie|claude|codex")
 	}
 	return "", fmt.Errorf("as-sent=default|magpie|claude|codex, not %q", v)
 }
 
-// setAsSentModel sets one model's wire profile, over the provider's; empty
-// or auto clears it, and magpie pins magpie's own head for that model.
+// setAsSentModel sets one model's wire profile, over the provider's; empty,
+// auto or default clears it, and magpie pins magpie's own head for that model.
 func setAsSentModel(p *provider.Provider, model, v string) error {
 	model = strings.TrimSpace(model)
 	if model == "" {
