@@ -1704,6 +1704,10 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-spd-check:focus-visible { color: var(--ctl-fg); }
 .led-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 8px; }
 .led-bar .grow { flex: 1; }
+/* the key of the chart's second bar, requests per minute (#ledRpmKey) */
+.led-rpm { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); }
+.led-rpm[hidden] { display: none; }
+.led-rpm i { width: 8px; height: 8px; border-radius: 2px; background: var(--muted); opacity: .55; }
 .led-by { font-size: 11.5px; color: var(--muted); }
 /* "Split by" and its choices wrap together, under the metrics when narrow */
 .led-split { display: flex; align-items: center; gap: 8px; }
@@ -1721,6 +1725,8 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 /* a speed chart's column is the point's own speed: a track the marks sit on,
    at full strength so it reads as the track and not as a fainter series */
 .led-chart rect.col.all { fill-opacity: 1; }
+/* requests per minute, the bar beside a column, quieter than the column */
+.led-chart rect.rpm { fill-opacity: .55; }
 /* a mark faster than its point's own leaves the column: the leader line ties
    it back, so it reads as this column's and not as a stray dash */
 .led-chart line.stem { stroke-dasharray: 2 2; transition: opacity .12s; }
@@ -1745,6 +1751,8 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-chart .tip .sum { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line-2); color: var(--muted); }
 /* traffic: under its total, what went up and what came back */
 .led-chart .tip .io { color: var(--muted); }
+.led-chart .tip div.rpm { color: var(--muted); }
+.led-chart .tip div.rpm i { background: var(--muted); opacity: .55; }
 /* speed: name, speed and first token in columns, the name whole (#2343) */
 .led-chart .tip.speed { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto auto; column-gap: 6px; align-items: center; max-width: 100%; }
 .led-chart .tip.speed b { grid-column: 1 / -1; }

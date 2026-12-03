@@ -2576,11 +2576,29 @@ let ledSpeedSort = { key: "tps", dir: -1 };
 // answers with another model), kept as left
 let ledSpeedBy = "model";
 try { ledSpeedBy = localStorage.getItem("magpie.ledSpeedBy") === "provider" ? "provider" : "model"; } catch {}
+// requests per minute: a bucket's calls over the minutes it lasted, so a
+// day's 300 and a busy hour's 300 are told apart; the bucket now filling
+// counts the minutes gone by so far, one minute at least
+const LED_MINUTES = { hour: 60, day: 1440, week: 10080 };
+const ledBucketMins = (p, bucket) =>
+  Math.min(LED_MINUTES[bucket] || 1440, Math.max(1, (Date.now() - Date.parse(p.time)) / 60000 || 0));
+const ledRpm = (p, bucket) => (+p.calls || 0) / ledBucketMins(p, bucket);
+// the period's minutes so far, for the table's one rate over all of it:
+// each bucket's own, the one now filling its part gone by
+const ledSpanMins = (l) => (l?.series || []).reduce((a, p) => a + ledBucketMins(p, l.bucket), 0) || 1;
+// a rate with the digits its size needs: 1,234, 43, 4.2, 0.42, 0.042
+const ledRpmSay = (v) => {
+  if (!(v > 0)) return "0";
+  if (v >= 10) return ledNum(Math.round(v));
+  const d = v >= 1 ? 1 : v >= 0.1 ? 2 : 3;
+  return v.toFixed(d).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+};
 const LED_SPEED_COLS = [
   { key: "name", label: "Model", dir: 1 },
   { key: "tps", label: "Speed", dir: -1 },
   { key: "ttft_ms", label: "First token", dir: 1 },
   { key: "requests", label: "Requests", dir: -1 },
+  { key: "rpm", label: "RPM", dir: -1 },
 ];
 // a provider's row counts its tries, and how many failed or were answered
 // by another model, beside the speed of those answered
@@ -2589,6 +2607,7 @@ const LED_PROV_COLS = [
   { key: "tps", label: "Speed", dir: -1 },
   { key: "ttft_ms", label: "First token", dir: 1 },
   { key: "tries", label: "Requests", dir: -1 },
+  { key: "rpm", label: "RPM", dir: -1 },
   { key: "fail", label: "Failed", dir: -1 },
   { key: "swapped", label: "Other model", dir: -1 },
   { key: "right", label: "Answers", dir: -1 },
@@ -2635,7 +2654,12 @@ function drawLedSpeed(l) {
   ledSpeedLast = l;
   const byProv = ledSpeedBy === "provider";
   const checks = byProv ? ledChecks() : {};
-  const list = ((byProv ? l.provider_speeds : l.speeds) || []).map((x) => byProv ? { ...x, check: checks[x.provider + "\u0000" + x.model] } : x);
+  // the row's own requests over the period's minutes so far, beside them
+  const mins = ledSpanMins(l);
+  const list = ((byProv ? l.provider_speeds : l.speeds) || []).map((x) => {
+    const check = byProv ? checks[x.provider + "\u0000" + x.model] : undefined;
+    return { ...x, check, rpm: (x.requests ?? x.tries) / mins };
+  });
   box.hidden = !(l.speeds?.length || l.provider_speeds?.length);
   box.replaceChildren();
   if (box.hidden) return;
@@ -2669,6 +2693,7 @@ function drawLedSpeed(l) {
     if (c.key === "swapped") b.title = t("Replies that named another model than the one asked for");
     if (c.key === "right") b.title = t("Right answers in the last check of the model on this provider");
     if (c.key === "tools") b.title = t("Right tool calls in the last check of the model on this provider");
+    if (c.key === "rpm") b.title = t("Requests per minute (RPM)");
     b.onclick = () => {
       ledSpeedSort = on ? { key: c.key, dir: -ledSpeedSort.dir } : { key: c.key, dir: c.dir };
       drawLedSpeed(l);
@@ -2694,14 +2719,14 @@ function drawLedSpeed(l) {
       el("td", "n" + (x.tps ? "" : " faint"), x.tps ? t("{n} tok/s", { n: ledNum(Math.round(x.tps)) }) : "—"),
       el("td", "n" + (x.ttft_ms ? "" : " faint"), x.ttft_ms ? ledTook(x.ttft_ms) : "—"));
     if (!byProv) {
-      tr.append(el("td", "n", ledNum(x.requests)));
+      tr.append(el("td", "n", ledNum(x.requests)), el("td", "n", ledRpmSay(x.rpm)));
       body.append(tr);
       continue;
     }
     const f = ledFail(x);
     const fail = el("td", "n" + (x.failed ? "" : " faint"), x.failed ? (f < 0.001 ? "<0.1%" : (f * 100).toFixed(f < 0.1 ? 1 : 0) + "%") : "0");
     fail.title = t("{n} of {m} failed", { n: ledNum(x.failed || 0), m: ledNum(x.tries) });
-    tr.append(el("td", "n", ledNum(x.tries)), fail);
+    tr.append(el("td", "n", ledNum(x.tries)), el("td", "n", ledRpmSay(x.rpm)), fail);
     if (cols.some((c) => c.key === "swapped")) {
       const sw = el("td", "n" + (x.swapped ? "" : " faint"), ledNum(x.swapped || 0));
       sw.title = t("{n} of {m} replies named another model", { n: ledNum(x.swapped || 0), m: ledNum(x.tries) });
@@ -3153,6 +3178,44 @@ function ledLines(g, Y, x0, slot, segs) {
   }
 }
 
+// Requests per minute beside each column that counts requests
+// (drawLedColumns' box.drawn): as tall against the axis on the right as
+// the column is against its own on the left. Each bar keeps the columns'
+// "col" and has a colour of its own, so the ranking's emphasis dims it,
+// and a key no model or provider has, so nothing lights it up.
+function ledRpmBars(g, Y, x0, slot, segs, geo) {
+  const l = ledger, pts = l?.series || [];
+  if (!(Math.max(0, ...pts.map((p) => ledRpm(p, l.bucket))) > 0)) return;
+  const vals = pts.map((p) => ledRpm(p, l.bucket)), top = ledAxis(Math.max(...vals));
+  const cw = (geo.bw - 2) / 2, y = (v) => geo.y + geo.h - (geo.h * v) / top;
+  pts.forEach((p, i) => {
+    const v = vals[i];
+    if (!(v > 0)) return;
+    const bar = { x: x0 + slot * i + 1, width: cw, y: y(v), height: Math.max(0.5, geo.h * (v / top)), rx: 1 };
+    bar.class = "col rpm";
+    bar["data-k"] = "\0rpm";
+    // the day it counts, as the column beside it does: a picked day keeps its own
+    bar["data-day"] = p.time.slice(0, 10);
+    bar["data-color"] = "var(--muted)";
+    segs.push(g.appendChild(sv("rect", bar, { fill: "var(--muted)" })));
+  });
+  // four steps under the top; the zero is the left axis's own
+  for (let i = 0; i < 4; i++) {
+    const lab = sv("text", { x: geo.x + geo.w + geo.r - 4, y: geo.y + (geo.h * i) / 4 + 3.5, "text-anchor": "end", class: "axis rpm" });
+    lab.textContent = ledRpmSay((top * (4 - i)) / 4);
+    g.append(lab);
+  }
+}
+
+// the tooltip of a column of requests: under its total, the rate the bar
+// beside it is drawn at
+function ledRpmTip(tip, p) {
+  const row = el("div", "rpm");
+  row.append(el("i"), el("span", "", t("Requests per minute (RPM)")));
+  row.append(el("em", "", ledRpmSay(ledRpm(p, ledger.bucket))));
+  tip.append(row);
+}
+
 function drawLedTrend() {
   const l = ledger;
   if (!l || $("#ledDash").hidden) return;
@@ -3172,7 +3235,13 @@ function drawLedTrend() {
   if (ledSplit === "callerKey" && !keyed) ledSplit = "model";
   pill($("#ledSplit"), "ledSplit", LED_SPLITS.filter(([id]) => id !== "callerKey" || keyed), ledSplit, (id) => { ledSplit = id; drawLedTrend(); });
   const chart = $("#ledChart"), rank = $("#ledRank");
-  chart.drawn = ledLine ? ledLines : null;
+  // requests per minute: a second bar a column, only where the columns
+  // count requests (no rate of a mean, and lines have no beside)
+  const rpm = !ledLine && ledMetric === "calls";
+  chart.rpm = rpm;
+  chart.drawn = ledLine ? ledLines : rpm ? ledRpmBars : null;
+  chart.tipMore = rpm ? ledRpmTip : null;
+  $("#ledRpmKey").hidden = !rpm;
   drawLedColumns(chart, l, ledSplit, ledMetric, false, (day) => {
     ledDay = ledDay === day ? "" : day;
     ledLent.add("day");

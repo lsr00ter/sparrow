@@ -84,6 +84,7 @@ magpie.plugin("usage", (ctx) => {
         <div class="led-bar">
           <div class="segs" id="ledMetric"></div>
           <div class="segs led-style" id="ledStyle"></div>
+          <span class="led-rpm" id="ledRpmKey" hidden><i></i><span data-t>Requests per minute (RPM)</span></span>
           <span class="grow"></span>
           <span class="led-split"><span class="led-by" data-t>Split by</span><span class="segs" id="ledSplit"></span></span>
         </div>

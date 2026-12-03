@@ -19399,7 +19399,8 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
     return lab;
   });
   const widest = Math.max(0, ...labs.map((lab) => { try { return lab.getComputedTextLength(); } catch { return 0; } }));
-  const M = { l: widest > 0 ? Math.ceil(widest) + 6 : compact ? 34 : 44, r: 6, t: 8, b: 22 };
+  // room on the right for the axis of a second measure (box.rpm)
+  const M = { l: widest > 0 ? Math.ceil(widest) + 6 : compact ? 34 : 44, r: box.rpm ? 36 : 6, t: 8, b: 22 };
   const pw = W - M.l - M.r, ph = H - M.t - M.b, slot = pw / n, bw = Math.max(2, Math.min(compact ? 14 : 30, slot * 0.68));
   const Y = (v) => M.t + ph - (ph * v) / topV;
   labs.forEach((lab, i) => {
@@ -19423,11 +19424,11 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
   // and what is left of its total as "Other"
   const segs = [];
   pts.forEach((p, i) => {
-    const x = M.l + slot * (i + 0.5) - bw / 2;
+    const x = M.l + slot * (i + 0.5) - bw / 2, cw = box.rpm ? (bw - 2) / 2 : bw;
     let y0 = 0;
     const draw = (key, color, v) => {
       if (!(v > 0)) return;
-      segs.push(g.appendChild(sv("rect", { x, width: bw, y: Y(y0 + v), height: Math.max(0.5, Y(y0) - Y(y0 + v)), rx: 1, class: "col", "data-k": key, "data-day": p.time.slice(0, 10), "data-color": color }, { fill: color })));
+      segs.push(g.appendChild(sv("rect", { x, width: cw, y: Y(y0 + v), height: Math.max(0.5, Y(y0) - Y(y0 + v)), rx: 1, class: "col", "data-k": key, "data-day": p.time.slice(0, 10), "data-color": color }, { fill: color })));
       y0 += v;
     };
     const by = p.by?.[split] || {};
@@ -19442,11 +19443,11 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
         if (v > totals[i]) {
           const top = Y(totals[i]);
           segs.push(g.appendChild(sv("line", {
-            x1: x + bw / 2, x2: x + bw / 2, y1: top, y2: Math.min(Y(v) + 1.5, top),
+            x1: x + cw / 2, x2: x + cw / 2, y1: top, y2: Math.min(Y(v) + 1.5, top),
             class: "col stem", "data-k": c.id, "data-day": p.time.slice(0, 10), "data-color": c.color,
           }, { stroke: c.color, strokeWidth: 1, strokeOpacity: ".45" })));
         }
-        segs.push(g.appendChild(sv("rect", { x, width: bw, y: Y(v) - 1.5, height: 3, rx: 1.5, class: "col mark", "data-k": c.id, "data-day": p.time.slice(0, 10), "data-color": c.color }, { fill: c.color })));
+        segs.push(g.appendChild(sv("rect", { x, width: cw, y: Y(v) - 1.5, height: 3, rx: 1.5, class: "col mark", "data-k": c.id, "data-day": p.time.slice(0, 10), "data-color": c.color }, { fill: c.color })));
       }
       return;
     }
@@ -19454,8 +19455,9 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
     for (const c of top) { const v = ledPart(metric, by[c.id] || {}); stacked += v; draw(c.id, c.color, v); }
     draw("\0other", "var(--faint)", Math.max(0, totals[i] - stacked));
   });
-  // the Usage page's lines take the columns' place (ledLines)
-  box.drawn?.(g, Y, M.l + slot / 2, slot, segs);
+  // the Usage page's lines take the columns' place (ledLines), and its
+  // requests per minute take the room beside each column (ledRpmBars)
+  box.drawn?.(g, Y, M.l + slot / 2, slot, segs, { x: M.l, y: M.t, w: pw, h: ph, bw, r: M.r });
   if (selectable) pts.forEach((p, i) => {
     const day = p.time.slice(0, 10);
     const hit = sv("rect", { class: "led-day", x: M.l + slot * i, y: M.t, width: slot, height: ph, fill: "transparent", role: "button", tabindex: 0, "aria-label": ledWhen(p, l.bucket), "aria-pressed": day === l.day, "data-day": day });
@@ -19501,6 +19503,8 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
       sum.append(el("span", "", t("Total")), el("em", "", val(totals[i]) + (calls ? " · " + calls : "")));
     }
     tip.append(sum);
+    // a second measure of the point, where the page has one (ledRpmTip)
+    box.tipMore?.(tip, p);
     // traffic: of it, what went up and what came back
     if (metric === "traffic" && totals[i] > 0) {
       const io = el("div", "io");
